@@ -292,8 +292,8 @@ table.table { width: 100%; border-collapse: collapse; background: #fff; }
 .hero::after { content: ''; position: absolute; inset-inline: 0; bottom: 0; height: 36%; background: linear-gradient(180deg, rgba(228, 230, 234, 0) 0%, #E2E4E8 100%); pointer-events: none; }
 .hero-grid { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 24px; }
 .hero-copy { display: flex; flex-direction: column; gap: 20px; max-width: 560px; }
-.eyebrow { align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line-soft); box-shadow: var(--shadow-sm); font-size: var(--fs-6); font-weight: 600; color: var(--ink-2); }
-.eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: var(--electric); box-shadow: 0 0 0 4px rgba(47, 107, 255, .15), 0 0 10px rgba(47, 107, 255, .6); }
+.eyebrow { align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; padding: 0; background: none; border: 0; box-shadow: none; font-size: var(--fs-6); font-weight: 700; letter-spacing: .02em; color: var(--navy-2); }
+.eyebrow i { width: 22px; height: 2px; border-radius: 2px; background: var(--navy-2); }
 .hero-title { font-size: clamp(36px, 4.4vw, 58px); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
 .hero-title .nowrap { white-space: nowrap; }
 .hero-title .accent { background: linear-gradient(90deg, var(--electric), var(--navy-2) 70%); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -984,3 +984,7 @@ a.list-row:hover b { color: var(--navy-2); }
 .acct-banner .container { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 44px; padding-block: 8px; font-size: var(--fs-6); font-weight: 500; }
 .acct-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
 .acct-banner.rejected, .acct-banner.blocked { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
+/* Header login button: solid navy with white text for contrast over the translucent header */
+.site-header .btn.sm { background: #0B1530; color: #fff; box-shadow: 0 8px 18px -10px rgba(11, 21, 48, .7); opacity: 1; }
+.site-header .btn.sm:hover { background: #15244D; color: #fff; }
+.site-header .btn span { color: inherit; }

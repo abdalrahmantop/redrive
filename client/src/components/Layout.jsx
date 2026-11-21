@@ -105,23 +105,6 @@ function SiteFooter() {
   );
 }
 
-// Trust points scrolling in a strip above the header (moving rightward, as Arabic tickers do).
-// The list repeats so the loop is seamless; copies after the first are hidden from screen readers.
-const PERKS = [['shield', 'شركات مرخّصة وموثّقة من الإدارة'], ['card', 'دفع آمن أونلاين وبتسترجع فلوسك'], ['star', 'تقييمات من الطرفين']];
-
-function PerksTicker() {
-  const run = [...PERKS, ...PERKS, ...PERKS];
-  return (
-    <div className="ticker" role="region" aria-label="مزايا Redrive">
-      <ul className="ticker-track">
-        {[...run, ...run].map(([icon, text], i) => (
-          <li key={i} aria-hidden={i >= PERKS.length ? true : undefined}><Icon name={icon} size={16} color="#8FB4FF" />{text}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 // Renters who can't book yet (documents missing, under review or rejected) see why, on every page.
 function AccountBanner() {
   const { user } = useAuth();
@@ -144,7 +127,6 @@ function AccountBanner() {
 export function PublicLayout() {
   return (
     <>
-      <PerksTicker />
       <SiteHeader />
       <AccountBanner />
       <Page />
