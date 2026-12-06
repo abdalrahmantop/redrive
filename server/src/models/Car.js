@@ -43,6 +43,9 @@ const carSchema = new mongoose.Schema({
   plateKey: String,
   documents: [{ type: { type: String }, url: String, _id: false }],
   status: { type: String, enum: ['pending', 'available', 'rejected', 'deleted'], default: 'pending' },
+  // Checkout hold: one renter at a time, for 30 minutes (SR-11.7).
+  lockedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  lockExpiresAt: Date,
   rejectionReason: String,
   ratingAvg: { type: Number, default: 0 },
   ratingCount: { type: Number, default: 0 },

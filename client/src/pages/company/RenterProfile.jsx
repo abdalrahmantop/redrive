@@ -24,7 +24,7 @@ export default function RenterProfile() {
         <StatTile icon="star" label="تقييم الشركات" value={renter.ratingCount ? `★ ${renter.ratingAvg}` : '—'} sub={`من ${renter.ratingCount} تقييم`} />
         <StatTile icon="check" label="رحلات مكتملة" value={stats.completed} sub={`من ${stats.total} حجوزات`} tone="good" />
         <StatTile icon="close" label="إلغاءات" value={stats.cancelled} tone={stats.cancelled ? 'warn' : ''} />
-        <StatTile icon="alert" label="ما إجا يستلم" value={stats.noShow} tone={stats.noShow ? 'bad' : ''} />
+        <StatTile icon="alert" label="ما استلم" value={stats.notPickedUp} tone={stats.notPickedUp ? 'bad' : ''} />
       </div>
       <div className="dash-grid">
         <section className="panel" aria-labelledby="hist-title">

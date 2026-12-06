@@ -25,13 +25,17 @@ export const config = {
 // Business rules (taken from the design)
 export const rules = {
   commissionRate: 0.10,
-  responseHours: 12, // company must respond within 12h
-  freeCancelHoursAfterAccept: 6,
-  lateCancelChargeRate: 0.60, // retained from the renter on late cancellation / no-show
-  noShowGraceHours: 2,
-  lateGraceHours: 1, // returning later than this costs a full day per started 24h of lateness
-  extensionMinHoursBefore: 12, // extension requests close this many hours before the return time
-  termsVersion: '2026-11', // bump when the rental terms text changes
+  responseHours: 3, // working hours the company has to answer; counted from opening time outside hours
+  freeCancelHoursAfterAccept: 24, // free cancellation after acceptance...
+  freeCancelMinHoursBeforePickup: 24, // ...but the free window never runs past this many hours before pick-up
+  shortNoticeHours: 48, // pick-up closer than this to acceptance gets only the short grace below
+  shortNoticeFreeHours: 1,
+  // Charge after the free window, by time left to pick-up when cancelling (more than `days` days -> rate).
+  cancelFeeTiers: [{ days: 14, rate: 0.10 }, { days: 7, rate: 0.25 }, { days: 2, rate: 0.50 }, { days: 0, rate: 0.75 }],
+  checkoutLockMinutes: 30, // a car is held for one renter while they pay
+  autoCompleteHours: 24, // an active rental completes on its own this long after the return time
+  pickupReminderHours: 2, // second reminder when the car was not picked up yet
+  termsVersion: '2026-12', // bump when the rental terms text changes
 
   maxFailedLogins: 5,
   lockMinutes: 15,

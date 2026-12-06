@@ -5,9 +5,10 @@ import { Modal } from './ui.jsx';
 // The numbers come from the API (/api/policies) so the terms always match the rules it enforces;
 // these defaults only cover the first render and offline previews.
 const DEFAULTS = {
-  responseHours: 12, freeCancelHoursAfterAccept: 6, lateCancelChargeRate: 0.6, noShowGraceHours: 2,
-  lateGraceHours: 1, extensionMinHoursBefore: 12, termsVersion: '2026-11', otpMinutes: 5, resetMinutes: 15, resendCooldownSeconds: 60,
-  rentalGapHours: 2, nearbyKm: 20,
+  responseHours: 3, freeCancelHoursAfterAccept: 24, freeCancelMinHoursBeforePickup: 24, shortNoticeHours: 48, shortNoticeFreeHours: 1,
+  cancelFeeTiers: [{ days: 14, rate: 0.1 }, { days: 7, rate: 0.25 }, { days: 2, rate: 0.5 }, { days: 0, rate: 0.75 }],
+  checkoutLockMinutes: 30, autoCompleteHours: 24, commissionRate: 0.1, termsVersion: '2026-12',
+  otpMinutes: 5, resetMinutes: 15, resendCooldownSeconds: 60, rentalGapHours: 2, nearbyKm: 20,
 };
 
 export function usePolicies() {
@@ -20,36 +21,46 @@ export function usePolicies() {
   return policies;
 }
 
-const pct = (r) => `${Math.round(r * 100)}%`;
+export const pct = (r) => `${Math.round(r * 100)}%`;
+
+// "أكثر من 14 يوم: 10%" ... for the charge after the free window.
+export function feeTierLines(p) {
+  const t = p.cancelFeeTiers;
+  return t.map((x, i) => {
+    if (i === 0) return `أكثر من ${x.days} يوم قبل الاستلام: ${pct(x.rate)}`;
+    if (x.days === 0) return `أقل من ${t[i - 1].days * 24} ساعة قبل الاستلام: ${pct(x.rate)}`;
+    return `بين ${x.days} و${t[i - 1].days} أيام قبل الاستلام: ${pct(x.rate)}`;
+  });
+}
+
+export const freeWindowText = (p) => `الإلغاء مجاني قبل موافقة الشركة، ولأول ${p.freeCancelHoursAfterAccept} ساعة بعد موافقتها، بس الفترة المجانية بتخلص قبل الاستلام بـ${p.freeCancelMinHoursBeforePickup} ساعة على الأكثر. إذا الاستلام كان بعد أقل من ${p.shortNoticeHours} ساعة من الموافقة، الإلغاء المجاني ساعة وحدة بس.`;
 
 // Rental terms and policies, numbered sections with anchors (#booking, #cancel, ...).
 export function TermsContent({ p }) {
   const sections = [
     ['booking', 'الحجز والدفع', [
-      'بتدفع المبلغ كامل أونلاين وقت ما تبعت طلب الحجز، وبيضل محجوز عند بوابة الدفع لحد ما الشركة توافق.',
-      `الشركة بترد خلال ${p.responseHours} ساعة. إذا رفضت أو ما ردّت، الطلب بينرفض وبيرجعلك المبلغ كامل.`,
-      'المدة بتنحسب من ساعة الاستلام لساعة التسليم: كل 24 ساعة يوم، وأي جزء من يوم بينحسب يوم كامل.',
+      `لما تفتح صفحة الدفع، السيارة بتنحجزلك ${p.checkoutLockMinutes} دقيقة عشان تكمّل، وما حدا غيرك بيقدر يحجزها بهالوقت. بتقدر تحجز سيارة وحدة بهالطريقة بنفس الوقت.`,
+      'بتدفع المبلغ كامل أونلاين وقت ما تبعت طلب الحجز، وبيضل عند المنصة لحد ما الشركة توافق.',
+      `الشركة بترد خلال ${p.responseHours} ساعات دوام. إذا بعتت الطلب برّا الدوام، الوقت بيبلّش يحسب من أول الدوام. إذا رفضت أو ما ردّت، الطلب بينرفض وبيرجعلك المبلغ كامل لنفس البطاقة.`,
+      'أبكر وقت استلام بعد ما تخلص مهلة رد الشركة، والاستلام والتسليم لازم يكونوا ضمن ساعات دوام الفرع.',
+      `بين كل حجزين لنفس السيارة في ${p.rentalGapHours} ساعات على الأقل.`,
+      'المدة بتنحسب من ساعة الاستلام لساعة التسليم: كل 24 ساعة يوم، وأي جزء من يوم بينحسب يوم كامل، وأقل إيجار يوم واحد.',
     ]],
     ['cancel', 'الإلغاء', [
-      `الإلغاء مجاني قبل موافقة الشركة، ولأول ${p.freeCancelHoursAfterAccept} ساعات بعد موافقتها.`,
-      `بعد هيك، إذا لغيت بينخصم ${pct(p.lateCancelChargeRate)} من المبلغ وبيرجعلك الباقي.`,
+      freeWindowText(p),
+      `بعد الفترة المجانية بينخصم جزء من المبلغ حسب قديش ضايل للاستلام: ${feeTierLines(p).join('، ')}. الباقي بيرجعلك لنفس البطاقة.`,
       'إذا الشركة لغت حجز مؤكد، بيرجعلك المبلغ كامل.',
+      'ما في إلغاء بعد استلام السيارة.',
     ]],
     ['pickup', 'الاستلام', [
-      'بتستلم السيارة من فرع الشركة بالساعة اللي اخترتها ضمن ساعات دوام الفرع، ومعك الهوية ورخصة السواقة اللي وثّقت فيهم حسابك.',
+      'بتستلم السيارة من فرع الشركة بالساعة اللي اخترتها، ومعك الهوية ورخصة السواقة اللي وثّقت فيهم حسابك.',
       'بتوقّع عقد الإيجار عند الشركة وقت الاستلام، والشركة بتشرحلك شروطها الخاصة بالسيارة.',
-      `إذا ما وصلت خلال ${p.noShowGraceHours} ساعات من موعد الاستلام، الشركة بتسجّل عدم حضور وبينخصم ${pct(p.lateCancelChargeRate)}.`,
+      'إذا ما استلمت السيارة لحد نهاية فترة الإيجار، الحجز بيصير "ما انستلم" والمبلغ ما برجع.',
     ]],
-    ['late', 'التسليم والتأخير', [
-      'بترجّع السيارة على نفس الفرع بموعد التسليم.',
-      `في ساعة سماح (${p.lateGraceHours === 1 ? 'ساعة وحدة' : `${p.lateGraceHours} ساعات`}) بعد موعد التسليم بدون أي رسوم.`,
-      'بعد ساعة السماح، كل 24 ساعة تأخير أو جزء منها بتنحسب يوم كامل بسعر اليوم، والشركة بتسجّل وقت الإرجاع الفعلي.',
-      'رسوم التأخير بتدفعها أونلاين من صفحة الحجز.',
-    ]],
-    ['extension', 'التمديد', [
-      `بتقدر تطلب تمديد بعد ما تستلم السيارة، وقبل موعد التسليم بـ${p.extensionMinHoursBefore} ساعة على الأقل.`,
-      'بتدفع فرق الأيام الإضافية وقت ما تبعت الطلب، وبيضل محجوز لحد ما الشركة ترد.',
-      'إذا الشركة وافقت، بيتعدّل موعد التسليم. وإذا رفضت أو ما ردّت قبل موعد التسليم، بيرجعلك المبلغ كامل.',
+    ['return', 'التسليم', [
+      'بترجّع السيارة على نفس الفرع بموعد التسليم، والشركة بتأكد الإرجاع.',
+      'إذا رجّعت السيارة بكّير، ما في استرجاع عن الأيام اللي ما استعملتها.',
+      'ما في تمديد للحجز. إذا بدك وقت أكثر، احجز حجز جديد.',
     ]],
     ['reviews', 'التقييمات', [
       'بعد ما تخلص الرحلة بتقيّم الشركة والسيارة، والشركة بتقيّمك. التقييمات بتظهر بملفك وبتساعد الشركات تقرر.',

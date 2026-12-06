@@ -9,7 +9,7 @@ const TABS = [
   { k: 'upcoming', label: 'القادمة', s: ['confirmed'] },
   { k: 'active', label: 'الجارية', s: ['active'] },
   { k: 'past', label: 'المكتملة', s: ['completed'] },
-  { k: 'closed', label: 'الملغية والمرفوضة', s: ['cancelled', 'rejected', 'no_show'] },
+  { k: 'closed', label: 'الملغية', s: ['cancelled', 'rejected', 'not_picked_up'] },
 ];
 
 export default function Rentals() {

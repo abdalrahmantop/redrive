@@ -16,6 +16,8 @@ const paymentSchema = new mongoose.Schema({
   transferAmount: { type: Number, default: 0 },
   transferredAt: Date,
   refundedAt: Date,
+  payoutStatus: { type: String, enum: ['due', 'paid'] },
+  settlement: { type: mongoose.Schema.Types.ObjectId, ref: 'Settlement' },
 }, { timestamps: true });
 
 export default mongoose.model('Payment', paymentSchema);

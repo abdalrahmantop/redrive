@@ -12,7 +12,8 @@ import Payment from './models/Payment.js';
 import VerificationCode from './models/VerificationCode.js';
 import { connectDb } from './services/db.js';
 import { setIo } from './services/notify.js';
-import { expirePendingRentals } from './services/rentalActions.js';
+import { startScheduler } from './services/scheduler.js';
+import Rental from './models/Rental.js';
 import { uploadDir } from './middleware/upload.js';
 import { verifiedFilePath } from './services/files.js';
 import { errorHandler } from './middleware/error.js';
@@ -47,14 +48,10 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 // Public rental policy numbers, so the terms shown to renters always match the rules the API enforces.
 app.get('/api/policies', (req, res) => {
-  const {
-    responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours,
-    lateGraceHours, extensionMinHoursBefore, termsVersion, otpMinutes, resetMinutes, resendCooldownSeconds, rentalGapHours, nearbyKm,
-  } = rules;
-  res.json({
-    responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours, lateGraceHours, extensionMinHoursBefore, termsVersion,
-    otpMinutes, resetMinutes, resendCooldownSeconds, rentalGapHours, nearbyKm,
-  });
+  const keys = ['responseHours', 'freeCancelHoursAfterAccept', 'freeCancelMinHoursBeforePickup', 'shortNoticeHours', 'shortNoticeFreeHours',
+    'cancelFeeTiers', 'checkoutLockMinutes', 'autoCompleteHours', 'commissionRate', 'termsVersion',
+    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm'];
+  res.json(Object.fromEntries(keys.map((k) => [k, rules[k]])));
 });
 
 // Production (e.g. the Render demo): serve the built React client from the same origin,
@@ -95,7 +92,8 @@ if (inMemory) {
 await Car.backfillDerived().catch((err) => console.error('[db] car backfill:', err.message));
 await Car.syncIndexes().catch((err) => console.error('[db] car indexes:', err.message));
 
-// Auto-reject requests the company did not answer within 12 hours
-setInterval(() => expirePendingRentals().catch(console.error), 60000);
+// The report calls it "Not Picked Up"; older databases used no_show.
+await Rental.updateMany({ status: 'no_show' }, { $set: { status: 'not_picked_up' } }).catch((err) => console.error('[db] status rename:', err.message));
+startScheduler();
 
 server.listen(config.port, () => console.log(`[api] http://localhost:${config.port}`));

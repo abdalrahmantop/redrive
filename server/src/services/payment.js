@@ -9,12 +9,12 @@ export const paymentMode = stripe ? 'stripe' : 'sim';
 const round = (n) => Math.round(n * 100) / 100;
 const agorot = (ils) => Math.round(ils * 100);
 
-// The booking payment of a rental (older payments have no `kind`, so they count as bookings).
+// The booking payment of a rental (older payments have no `kind`, so they count as bookings;
+// extension and late-fee payments only exist in databases from before those features were removed).
 const BOOKING = { kind: { $nin: ['extension', 'late_fee'] } };
 
 // Step 1 (Stripe only): create a PaymentIntent that the browser confirms with the card form.
-// The metadata ties it to the renter, the car and what it pays for (kind: booking, extension or late_fee,
-// plus rentalId for payments on an existing rental); charge() checks them again before accepting it.
+// The metadata ties it to the renter, the car and the booking; charge() checks them again before accepting it.
 export async function createPaymentIntent({ amount, renterId, carId, metadata = {} }) {
   if (!stripe) return { mode: 'sim', amount };
   const extra = Object.fromEntries(Object.entries(metadata).map(([k, v]) => [k, String(v)]));
@@ -75,9 +75,8 @@ async function gatewayRefund(ref, amount) {
   }
 }
 
-// Payouts to companies need Stripe Connect accounts for each company; until then the
-// transfer is recorded here and settled manually from the platform balance.
-async function gatewayTransfer() {}
+// Payouts are not sent per rental: the company's share becomes a 'due' payout that the monthly
+// settlement pays to its IBAN once the admin confirms the bank transfer.
 
 export async function holdPayment({ rental, card, paymentIntentId }) {
   const ref = await charge({ amount: rental.total, renterId: rental.renter, carId: rental.car, card, paymentIntentId, expect: { kind: 'booking' } });
@@ -85,31 +84,6 @@ export async function holdPayment({ rental, card, paymentIntentId }) {
     rental: rental._id, renter: rental.renter, company: rental.company,
     kind: 'booking', amount: rental.total, gatewayRef: ref, status: 'held',
   });
-}
-
-// Extra payment on an existing rental (an extension request), held until the company decides.
-export async function holdExtra({ rental, kind, amount, extensionId, card, paymentIntentId }) {
-  const ref = await charge({ amount, renterId: rental.renter, carId: rental.car, card, paymentIntentId, expect: { kind, rentalId: rental._id } });
-  return Payment.create({
-    rental: rental._id, renter: rental.renter, company: rental.company,
-    kind, extension: extensionId, amount, gatewayRef: ref, status: 'held',
-  });
-}
-
-// A charge the renter owes but has not paid yet (late return fee).
-export function recordDue({ rental, kind, amount }) {
-  return Payment.create({ rental: rental._id, renter: rental.renter, company: rental.company, kind, amount, status: 'due' });
-}
-
-// The renter pays a due charge; it goes straight to the company minus commission.
-export async function payDue(payment, { card, paymentIntentId, carId }) {
-  const ref = await charge({
-    amount: payment.amount, renterId: payment.renter, carId, card, paymentIntentId,
-    expect: { kind: payment.kind, rentalId: payment.rental },
-  });
-  payment.gatewayRef = ref;
-  payment.status = 'held';
-  return settle(payment, 1);
 }
 
 // Used when the payment succeeded but the rental could not be saved.
@@ -131,14 +105,15 @@ export async function settle(p, share = 1) {
   const commission = round(companyGross * rules.commissionRate);
   const refund = round(p.amount - companyGross);
   await gatewayRefund(p.gatewayRef, refund);
-  await gatewayTransfer(p.gatewayRef, companyGross - commission);
+  const transferAmount = round(companyGross - commission);
   Object.assign(p, {
     status: refund > 0 ? 'partially_refunded' : 'transferred',
     refundAmount: refund,
     commission,
-    transferAmount: round(companyGross - commission),
-    transferredAt: new Date(),
+    transferAmount,
+    transferredAt: new Date(), // when the share was released to the company (not yet paid out)
     refundedAt: refund > 0 ? new Date() : undefined,
+    payoutStatus: transferAmount > 0 ? 'due' : undefined,
   });
   return p.save();
 }

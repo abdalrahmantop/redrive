@@ -14,7 +14,7 @@ export const RENTAL_STATUS = {
   completed: { label: 'مكتمل', tone: '' },
   rejected: { label: 'مرفوض', tone: 'red' },
   cancelled: { label: 'ملغي', tone: 'red' },
-  no_show: { label: 'عدم حضور', tone: 'red' },
+  not_picked_up: { label: 'ما انستلم', tone: 'red' },
 };
 export const CAR_STATUS = {
   pending: { label: 'بانتظار اعتماد الإدارة', tone: 'amber' },
@@ -74,21 +74,13 @@ export const localStamp = (d) => {
   return `${isoDay(x)}T${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`;
 };
 // Booking links carry "YYYY-MM-DDTHH:mm"; older links carry only the day (10:00 then).
+// Age in whole years from a date of birth (null when unknown).
+export const ageOf = (dob) => {
+  if (!dob) return null;
+  const b = new Date(dob); const n = new Date();
+  return n.getFullYear() - b.getFullYear() - (n < new Date(n.getFullYear(), b.getMonth(), b.getDate()) ? 1 : 0);
+};
 export const parseStamp = (v) => (v ? new Date(v.includes('T') ? v : `${v}T10:00:00`) : null);
-const unit = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`);
-export const lateText = (minutes) => {
-  const h = Math.floor(minutes / 60); const m = minutes % 60;
-  const hours = unit(h, "ساعة", "ساعتين", "ساعات", "ساعة");
-  const mins = unit(m, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
-  return h ? `${hours}${m ? ` و${mins}` : ""}` : mins;
-};
-export const extraDaysText = (n) => unit(n, "يوم إضافي", "يومين إضافيين", "أيام إضافية", "يوم إضافي");
-export const EXTENSION_STATUS = {
-  pending: { label: 'بستنى رد الشركة', tone: 'amber' },
-  approved: { label: 'انقبل', tone: 'green' },
-  rejected: { label: 'انرفض', tone: 'red' },
-  expired: { label: 'انتهى بدون رد', tone: '' },
-};
 
 // Branch opening hours (day 0 = Sunday). Companies without saved hours are open 08:00–20:00 daily, like the API.
 export const DAY_NAMES = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];

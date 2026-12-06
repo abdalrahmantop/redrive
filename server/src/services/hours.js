@@ -46,3 +46,49 @@ export function parseHours(input) {
   if (list.every((h) => h.closed)) throw new Error('لازم يكون الفرع فاتح يوم واحد على الأقل');
   return list.sort((a, b) => a.day - b.day);
 }
+
+// UTC offset (ms) of Palestine time at `date`.
+function offsetAt(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(date.getTime() / 1000) * 1000;
+}
+
+// The moment a Palestine wall-clock time happens (handles summer time).
+export function zoned(y, m, d, hhmm = '00:00') {
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const guess = Date.UTC(y, m, d, hh, mm);
+  const first = new Date(guess - offsetAt(new Date(guess)));
+  return new Date(guess - offsetAt(first));
+}
+
+function localDate(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(date).map((x) => [x.type, x.value]));
+  return { y: +p.year, m: +p.month - 1, d: +p.day };
+}
+
+// `from` plus `hours` of the branch's working time: time outside opening hours and days off does not count,
+// so a request sent at night starts counting when the branch opens. Gives up after 60 days.
+export function addWorkingHours(company, from, hours) {
+  let remaining = hours * 3600000;
+  let cursor = new Date(from);
+  const list = hoursOf(company);
+  for (let i = 0; i < 60; i += 1) {
+    const { y, m, d } = localDate(cursor);
+    const dayStart = zoned(y, m, d, '00:00');
+    const h = list.find((x) => x.day === localTime(new Date(dayStart.getTime() + 12 * 3600000)).day);
+    if (h && !h.closed) {
+      const open = zoned(y, m, d, h.open); const close = zoned(y, m, d, h.close);
+      if (cursor < open) cursor = open;
+      if (cursor < close) {
+        const avail = close - cursor;
+        if (avail >= remaining) return new Date(cursor.getTime() + remaining);
+        remaining -= avail;
+      }
+    }
+    cursor = zoned(y, m, d + 1, '00:00');
+  }
+  return cursor;
+}

@@ -61,7 +61,7 @@ router.get('/renters/:id', wrap(async (req, res) => {
     total: rentals.length,
     completed: rentals.filter((r) => r.status === 'completed').length,
     cancelled: rentals.filter((r) => r.status === 'cancelled' && r.cancelledBy === 'renter').length,
-    noShow: rentals.filter((r) => r.status === 'no_show').length,
+    notPickedUp: rentals.filter((r) => r.status === 'not_picked_up').length,
   };
   // Other companies see only status and car, not the other company's commercial details
   const history = rentals.map((r) => ({

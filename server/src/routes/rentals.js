@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import mongoose from 'mongoose';
+import crypto from 'node:crypto';
 import Rental from '../models/Rental.js';
 import Car from '../models/Car.js';
 import Payment from '../models/Payment.js';
@@ -7,15 +7,15 @@ import Review from '../models/Review.js';
 import User from '../models/User.js';
 import { auth, requireRole, requireVerified } from '../middleware/auth.js';
 import { wrap, httpError } from '../middleware/error.js';
-import { unavailableReason, countDays } from '../services/availability.js';
-import { closedReason } from '../services/hours.js';
+import { unavailableReason, countDays, clashQuery } from '../services/availability.js';
+import { closedReason, addWorkingHours } from '../services/hours.js';
 import {
-  createPaymentIntent, holdPayment, holdExtra, recordDue, payDue, settle, paymentMode, refundPaymentRef, releaseIntent,
+  createPaymentIntent, holdPayment, paymentMode, refundPaymentRef, releaseIntent,
 } from '../services/payment.js';
 import { notify } from '../services/notify.js';
 import {
-  rejectRental, cancelByRenter, cancellationTerms, transferToCompany, refundFull,
-  lateTerms, extensionTerms, closeExtension,
+  rejectRental, cancelByRenter, cancellationTerms, freeCancelUntil, transferToCompany, refundFull,
+  lockCar, holdsLock, releaseLock,
 } from '../services/rentalActions.js';
 import { rules } from '../config.js';
 
@@ -25,7 +25,7 @@ router.use(auth);
 const populateAll = (q) => q
   .populate('car', 'brand model year photos city pickupLocation transmission fuel seats dailyPrice')
   .populate('company', 'name phone ratingAvg ratingCount profileImage company.address company.phone company.description company.location company.hours')
-  .populate('renter', 'name phone ratingAvg ratingCount status createdAt city');
+  .populate('renter', 'name phone ratingAvg ratingCount status createdAt city dateOfBirth');
 
 async function loadRental(req, roles = ['renter', 'company']) {
   const rental = await Rental.findById(req.params.id);
@@ -43,20 +43,50 @@ const carLabel = async (rental) => {
   return `${c.brand} ${c.model} ${c.year}`;
 };
 
+const fmtTime = (d) => new Date(d).toLocaleString('ar', { timeZone: 'Asia/Hebron', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+// The company answers within 3 working hours, so pick-up can't be earlier than that deadline.
+export const responseDeadline = (company, from = new Date()) => addWorkingHours(company, from, rules.responseHours);
+
 async function loadBookableCar({ carId, startDate, endDate }) {
   const car = await Car.findById(carId).populate('company', 'status company.hours');
   if (!car || car.company.status !== 'verified') throw httpError(404, 'السيارة مش موجودة');
   const start = new Date(startDate); const end = new Date(endDate);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw httpError(400, 'اختار وقت الاستلام والتسليم');
+  const respondBy = responseDeadline(car.company);
   const reason = await unavailableReason(car, start, end)
-    || closedReason(car.company, start, 'الاستلام') || closedReason(car.company, end, 'التسليم');
+    || closedReason(car.company, start, 'الاستلام') || closedReason(car.company, end, 'التسليم')
+    || (start < respondBy ? `أبكر وقت استلام ${fmtTime(respondBy)}، لأن الشركة عندها ${rules.responseHours} ساعات دوام لترد على الطلب` : null);
   if (reason) throw httpError(409, reason);
-  return { car, start, end, days: countDays(start, end) };
+  return { car, start, end, days: countDays(start, end), respondBy };
 }
+
+const LOCKED = 'في حدا ثاني عم يحجز هالسيارة هلأ. جرّب كمان شوي.';
+
+// Renter opens the checkout: the car is held for them for 30 minutes (one car per renter).
+router.post('/lock', requireRole('renter'), requireVerified, wrap(async (req, res) => {
+  const { car } = await loadBookableCar(req.body);
+  const lockExpiresAt = await lockCar(car._id, req.user._id);
+  if (!lockExpiresAt) throw httpError(409, LOCKED);
+  res.json({ lockExpiresAt, minutes: rules.checkoutLockMinutes });
+}));
+
+router.delete('/lock/:carId', requireRole('renter'), wrap(async (req, res) => {
+  await releaseLock(req.params.carId, req.user._id);
+  res.json({ ok: true });
+}));
+
+const assertLock = (car, user) => {
+  if (!holdsLock(car, user._id)) throw httpError(409, `انتهت مهلة الحجز (${rules.checkoutLockMinutes} دقيقة) أو السيارة محجوزة لحدا ثاني. ارجع لصفحة السيارة وابدأ من جديد.`);
+};
+
+// Unique booking number: RD-<year>-<6 random digits>.
+const newCode = () => `RD-${String(new Date().getFullYear()).slice(2)}-${String(crypto.randomInt(0, 1e6)).padStart(6, '0')}`;
 
 // Renter: start the payment (Stripe returns a client secret; sandbox mode needs nothing)
 router.post('/payment-intent', requireRole('renter'), requireVerified, wrap(async (req, res) => {
   const { car, start, end, days } = await loadBookableCar(req.body);
+  assertLock(car, req.user);
   res.json(await createPaymentIntent({
     amount: days * car.dailyPrice, renterId: req.user._id, carId: car._id,
     metadata: { kind: 'booking', startDate: start.toISOString(), endDate: end.toISOString() },
@@ -80,25 +110,32 @@ router.get('/payment-mode', (req, res) => res.json({ mode: paymentMode }));
 router.post('/', requireRole('renter'), requireVerified, wrap(refundIfRefused(async (req, res) => {
   const { card, paymentIntentId, acceptTerms } = req.body;
   if (!acceptTerms) throw httpError(400, 'لازم توافق على شروط الإيجار');
-  const { car, start, end, days } = await loadBookableCar(req.body);
+  const { car, start, end, days, respondBy } = await loadBookableCar(req.body);
+  assertLock(car, req.user);
   const rental = new Rental({
-    code: `RD-${String(new Date().getFullYear()).slice(2)}-${String(Date.now()).slice(-6)}`,
+    code: newCode(),
     renter: req.user._id, company: car.company._id, car: car._id,
     startDate: start, endDate: end, days, dailyPrice: car.dailyPrice, total: days * car.dailyPrice,
-    respondBy: new Date(Date.now() + rules.responseHours * 3600000),
+    respondBy,
     termsAcceptedAt: new Date(), termsVersion: rules.termsVersion,
   });
   const payment = await holdPayment({ rental, card, paymentIntentId }); // throws 402 if declined → no rental is sent
   try {
-    await rental.save();
+    for (let i = 0; ; i += 1) {
+      try { await rental.save(); break; } catch (err) { // eslint-disable-line no-await-in-loop
+        if (err.code !== 11000 || !err.keyValue?.code || i >= 4) throw err;
+        rental.code = newCode(); // booking number taken: draw another
+      }
+    }
   } catch (err) {
     await refundPaymentRef(payment.gatewayRef, payment.amount);
     await payment.deleteOne();
     throw err;
   }
+  await releaseLock(car._id, req.user._id);
   await notify(car.company._id, {
     type: 'rental', email: true, link: '/company/requests',
-    title: 'طلب إيجار جديد', body: `${req.user.name} · ${car.brand} ${car.model} · ${days} أيام · رد خلال 12 ساعة`,
+    title: 'طلب إيجار جديد', body: `${req.user.name} · ${car.brand} ${car.model} · ${days} أيام · رد قبل ${fmtTime(respondBy)}`,
   });
   res.status(201).json({ rental });
 })));
@@ -119,15 +156,7 @@ router.get('/:id', wrap(async (req, res) => {
   ]);
   const payment = payments.find((p) => !['extension', 'late_fee'].includes(p.kind)) || null;
   const terms = ['pending', 'confirmed'].includes(full.status) ? cancellationTerms(rental) : null;
-  res.json({
-    rental: full,
-    payment,
-    extras: payments.filter((p) => ['extension', 'late_fee'].includes(p.kind)),
-    cancellation: terms,
-    extension: extensionTerms(rental),
-    late: full.status === 'active' ? lateTerms(rental) : null,
-    commissionRate: rules.commissionRate,
-  });
+  res.json({ rental: full, payment, cancellation: terms, commissionRate: rules.commissionRate });
 }));
 
 // Company: accept → confirmed; overlapping pending requests are rejected automatically
@@ -140,14 +169,12 @@ router.post('/:id/accept', requireRole('company'), wrap(async (req, res) => {
   rental.status = 'confirmed';
   rental.acceptedAt = new Date();
   await rental.save();
-  const overlapping = await Rental.find({
-    _id: { $ne: rental._id }, car: rental.car, status: 'pending',
-    startDate: { $lt: rental.endDate }, endDate: { $gt: rental.startDate },
-  });
-  for (const o of overlapping) await rejectRental(o, { reason: 'السيارة انحجزت بنفس التواريخ' });
+  // Pending requests that clash with this one (the 2-hour gap included) can no longer be accepted.
+  const overlapping = await Rental.find({ _id: { $ne: rental._id }, car: rental.car, ...clashQuery(rental.startDate, rental.endDate), status: 'pending' });
+  for (const o of overlapping) await rejectRental(o, { reason: 'السيارة انحجزت بنفس الوقت' }); // eslint-disable-line no-await-in-loop
   await notify(rental.renter, {
     type: 'rental', email: true, link: `/rentals/${rental._id}`,
-    title: 'الشركة وافقت على حجزك', body: `${car.brand} ${car.model} · بتقدر تلغي مجاناً خلال ${rules.freeCancelHoursAfterAccept} ساعات.`,
+    title: 'الشركة وافقت على حجزك', body: `${car.brand} ${car.model} · بتقدر تلغي مجاناً لحد ${fmtTime(freeCancelUntil(rental))}.`,
   });
   res.json({ rental, autoRejected: overlapping.length });
 }));
@@ -186,32 +213,16 @@ router.post('/:id/pickup', requireRole('company'), wrap(async (req, res) => {
   const rental = await loadRental(req, ['company']);
   if (rental.status !== 'confirmed') throw httpError(409, 'الحجز مش مؤكد');
   if (Date.now() < rental.startDate.getTime() - 2 * 3600000) throw httpError(409, 'لسا ما إجا موعد الاستلام');
+  if (Date.now() > rental.endDate.getTime()) throw httpError(409, 'انتهت فترة الإيجار بدون استلام');
   rental.status = 'active';
   rental.pickupConfirmedAt = new Date();
   await rental.save();
   const payment = await transferToCompany(rental._id, 1);
-  await notify(rental.renter, { type: 'rental', link: `/rentals/${rental._id}`, title: 'استلمت السيارة', body: `رحلة سعيدة! موعد التسليم ${rental.endDate.toLocaleString('ar')}` });
+  await notify(rental.renter, { type: 'rental', link: `/rentals/${rental._id}`, title: 'استلمت السيارة', body: `رحلة سعيدة! موعد التسليم ${fmtTime(rental.endDate)}` });
   res.json({ rental, payment });
 }));
 
-router.post('/:id/no-show', requireRole('company'), wrap(async (req, res) => {
-  const rental = await loadRental(req, ['company']);
-  if (rental.status !== 'confirmed') throw httpError(409, 'الحجز مش مؤكد');
-  if (Date.now() < rental.startDate.getTime() + rules.noShowGraceHours * 3600000) {
-    throw httpError(409, `بتقدر تسجّل عدم حضور بعد ${rules.noShowGraceHours} ساعات من الموعد`);
-  }
-  rental.status = 'no_show';
-  await rental.save();
-  const payment = await transferToCompany(rental._id, rules.lateCancelChargeRate);
-  await notify(rental.renter, {
-    type: 'rental', email: true, link: `/rentals/${rental._id}`,
-    title: 'انسجّل عدم حضور على حجزك', body: `انخصم ${rules.lateCancelChargeRate * 100}% ورجعلك ₪${payment?.refundAmount ?? 0}.`,
-  });
-  res.json({ rental, payment });
-}));
-
-// Company confirms the car came back. The actual return time decides the late fee:
-// free within the grace period, then a full day for every started 24h of lateness.
+// Company confirms the car came back (early returns are not refunded; never closed -> done after 24h by the scheduler).
 router.post('/:id/return', requireRole('company'), wrap(async (req, res) => {
   const rental = await loadRental(req, ['company']);
   if (rental.status !== 'active') throw httpError(409, 'الحجز مش جاري');
@@ -219,133 +230,9 @@ router.post('/:id/return', requireRole('company'), wrap(async (req, res) => {
   if (Number.isNaN(returnedAt.getTime())) throw httpError(400, 'وقت الإرجاع مش صحيح');
   if (returnedAt > new Date(Date.now() + 5 * 60000)) throw httpError(400, 'وقت الإرجاع ما بصير يكون بالمستقبل');
   if (returnedAt < (rental.pickupConfirmedAt || rental.startDate)) throw httpError(400, 'وقت الإرجاع قبل وقت الاستلام');
-
-  for (const ext of rental.extensions.filter((e) => e.status === 'pending')) {
-    await closeExtension(rental, ext, { status: 'rejected', reason: 'السيارة رجعت قبل الرد على الطلب' });
-  }
-  const late = lateTerms(rental, returnedAt);
-  rental.status = 'completed';
-  rental.returnConfirmedAt = new Date();
-  rental.returnedAt = returnedAt;
-  rental.lateDays = late.lateDays;
-  rental.lateFee = late.fee;
+  Object.assign(rental, { status: 'completed', completedBy: 'company', returnConfirmedAt: new Date(), returnedAt });
   await rental.save();
-  if (late.fee > 0) {
-    await recordDue({ rental, kind: 'late_fee', amount: late.fee });
-    await notify(rental.renter, {
-      type: 'rental', email: true, link: `/rentals/${rental._id}`,
-      title: 'عليك رسوم تأخير', body: `رجّعت السيارة متأخر، فانحسب ${late.lateDays === 1 ? 'يوم إضافي' : `${late.lateDays} أيام إضافية`} (₪${late.fee}). ادفعها من صفحة الحجز.`,
-    });
-  } else {
-    await notify(rental.renter, { type: 'rental', link: `/rentals/${rental._id}`, title: 'خلصت رحلتك', body: 'قيّم الشركة والسيارة عشان تساعد باقي المستأجرين.' });
-  }
-  res.json({ rental, late });
-}));
-
-// Renter starts paying a late fee with Stripe (sandbox mode needs nothing).
-router.post('/:id/late-fee/payment-intent', requireRole('renter'), wrap(async (req, res) => {
-  const rental = await loadRental(req, ['renter']);
-  const due = await Payment.findOne({ rental: rental._id, kind: 'late_fee', status: 'due' });
-  if (!due) throw httpError(409, 'ما في رسوم تأخير مستحقة');
-  res.json(await createPaymentIntent({ amount: due.amount, renterId: rental.renter, carId: rental.car, metadata: { kind: 'late_fee', rentalId: rental._id } }));
-}));
-
-// Renter pays a late-return fee that the company recorded on return.
-router.post('/:id/late-fee/pay', requireRole('renter'), wrap(refundIfRefused(async (req, res) => {
-  const rental = await loadRental(req, ['renter']);
-  const due = await Payment.findOne({ rental: rental._id, kind: 'late_fee', status: 'due' });
-  if (!due) throw httpError(409, 'ما في رسوم تأخير مستحقة');
-  const payment = await payDue(due, { card: req.body.card, paymentIntentId: req.body.paymentIntentId, carId: rental.car });
-  await notify(rental.company, {
-    type: 'rental', link: `/company/rentals/${rental._id}`,
-    title: `انْدفعت رسوم التأخير ${rental.code}`, body: `₪${payment.amount}، وانحوّل لحسابك ₪${payment.transferAmount} بعد العمولة.`,
-  });
-  res.json({ payment });
-})));
-
-// Checks an extension request (still allowed, a later return inside the branch's hours, the car free)
-// and prices it. Shared by the Stripe payment intent and the request itself, so both charge the same.
-async function extensionQuote(rental, endDate) {
-  const terms = extensionTerms(rental);
-  if (!terms.allowed) throw httpError(409, terms.reason);
-  const requestedEnd = new Date(endDate);
-  if (Number.isNaN(requestedEnd.getTime())) throw httpError(400, 'اختار موعد التسليم الجديد');
-  if (requestedEnd <= rental.endDate) throw httpError(400, 'الموعد الجديد لازم يكون بعد موعد التسليم الحالي');
-  const car = await Car.findById(rental.car);
-  const companyUser = await User.findById(rental.company).select('company.hours');
-  const reason = await unavailableReason(car, rental.endDate, requestedEnd, rental._id)
-    || closedReason(companyUser, requestedEnd, 'التسليم');
-  if (reason) throw httpError(409, reason);
-  const extraDays = countDays(rental.endDate, requestedEnd);
-  return { car, requestedEnd, extraDays, amount: extraDays * rental.dailyPrice };
-}
-
-// Renter starts paying an extension with Stripe (sandbox mode needs nothing).
-router.post('/:id/extensions/payment-intent', requireRole('renter'), wrap(async (req, res) => {
-  const rental = await loadRental(req, ['renter']);
-  const { amount, requestedEnd } = await extensionQuote(rental, req.body.endDate);
-  res.json(await createPaymentIntent({
-    amount, renterId: rental.renter, carId: rental.car,
-    metadata: { kind: 'extension', rentalId: rental._id, requestedEnd: requestedEnd.toISOString() },
-  }));
-}));
-
-// Renter asks to return the car later. The difference is paid now and held until the company decides.
-router.post('/:id/extensions', requireRole('renter'), wrap(refundIfRefused(async (req, res) => {
-  const rental = await loadRental(req, ['renter']);
-  const { car, requestedEnd, extraDays, amount } = await extensionQuote(rental, req.body.endDate);
-  const extensionId = new mongoose.Types.ObjectId();
-  const payment = await holdExtra({ rental, kind: 'extension', amount, extensionId, card: req.body.card, paymentIntentId: req.body.paymentIntentId });
-  rental.extensions.push({
-    _id: extensionId, previousEnd: rental.endDate, requestedEnd, extraDays, amount,
-    respondBy: new Date(Math.min(Date.now() + rules.responseHours * 3600000, rental.endDate.getTime())),
-  });
-  try {
-    await rental.save();
-  } catch (err) {
-    await refundPaymentRef(payment.gatewayRef, payment.amount);
-    await payment.deleteOne();
-    throw err;
-  }
-  await notify(rental.company, {
-    type: 'rental', email: true, link: `/company/rentals/${rental._id}`,
-    title: `طلب تمديد ${rental.code}`, body: `${car.brand} ${car.model} · ${extraDays === 1 ? 'يوم إضافي' : `${extraDays} أيام إضافية`} (₪${amount}) · رد قبل موعد التسليم.`,
-  });
-  res.status(201).json({ rental, extension: rental.extensions.id(extensionId) });
-})));
-
-// Company approves an extension: the return time moves and the held difference is transferred.
-router.post('/:id/extensions/:extId/approve', requireRole('company'), wrap(async (req, res) => {
-  const rental = await loadRental(req, ['company']);
-  const ext = rental.extensions.id(req.params.extId);
-  if (!ext || ext.status !== 'pending') throw httpError(409, 'طلب التمديد مش قيد الانتظار');
-  if (rental.status !== 'active') throw httpError(409, 'الحجز مش جاري');
-  const car = await Car.findById(rental.car);
-  const reason = await unavailableReason(car, rental.endDate, ext.requestedEnd, rental._id);
-  if (reason) throw httpError(409, reason);
-  ext.status = 'approved';
-  ext.respondedAt = new Date();
-  rental.endDate = ext.requestedEnd;
-  rental.days += ext.extraDays;
-  rental.total += ext.amount;
-  await rental.save();
-  const payment = await settle(await Payment.findOne({ rental: rental._id, kind: 'extension', extension: ext._id }), 1);
-  await notify(rental.renter, {
-    type: 'rental', email: true, link: `/rentals/${rental._id}`,
-    title: 'الشركة وافقت على التمديد', body: `موعد التسليم الجديد ${ext.requestedEnd.toLocaleString('ar')}.`,
-  });
-  res.json({ rental, payment });
-}));
-
-router.post('/:id/extensions/:extId/reject', requireRole('company'), wrap(async (req, res) => {
-  const rental = await loadRental(req, ['company']);
-  const ext = rental.extensions.id(req.params.extId);
-  if (!ext || ext.status !== 'pending') throw httpError(409, 'طلب التمديد مش قيد الانتظار');
-  await closeExtension(rental, ext, { status: 'rejected', reason: req.body?.reason });
-  await notify(rental.renter, {
-    type: 'rental', email: true, link: `/rentals/${rental._id}`,
-    title: 'الشركة رفضت طلب التمديد', body: `${req.body?.reason ? `${req.body.reason} · ` : ''}رجعلك ₪${ext.amount}. موعد التسليم بضل زي ما هو.`,
-  });
+  await notify(rental.renter, { type: 'rental', link: `/rentals/${rental._id}`, title: 'خلصت رحلتك', body: 'قيّم الشركة والسيارة عشان تساعد باقي المستأجرين.' });
   res.json({ rental });
 }));
 

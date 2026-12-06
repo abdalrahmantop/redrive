@@ -140,6 +140,12 @@ export function Stars({ value }) {
   return <span className="small"><span style={{ color: 'var(--star)' }}>★</span> {Number(value).toFixed(1)}</span>;
 }
 
+// A renter's rating; with no reviews yet the company sees "New Renter" (SR-21.3).
+export function RenterStars({ renter }) {
+  if (!renter?.ratingCount) return <span className="badge blue">مستأجر جديد · New Renter</span>;
+  return <span className="small"><span style={{ color: 'var(--star)' }}>★</span> {Number(renter.ratingAvg).toFixed(1)} · {renter.ratingCount} تقييم</span>;
+}
+
 export function StarInput({ value, onChange, label }) {
   return (
     <div className="stars" role="radiogroup" aria-label={label}>

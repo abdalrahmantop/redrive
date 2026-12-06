@@ -1,13 +1,14 @@
 import Rental from '../models/Rental.js';
 import Car from '../models/Car.js';
-import Payment from '../models/Payment.js';
-import { refundFull, refundPayment, transferToCompany } from './payment.js';
+import { refundFull, transferToCompany } from './payment.js';
 import { notify } from './notify.js';
 import { rules } from '../config.js';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
-const carName = (car) => `${car.brand} ${car.model} ${car.year}`;
+const carName = (car) => (car ? `${car.brand} ${car.model} ${car.year}` : 'السيارة');
+const pct = (r) => `${Math.round(r * 100)}%`;
+const fmt = (d) => new Date(d).toLocaleString('ar', { timeZone: 'Asia/Hebron', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 export async function rejectRental(rental, { reason, by = 'company' } = {}) {
   rental.status = 'rejected';
@@ -19,16 +20,32 @@ export async function rejectRental(rental, { reason, by = 'company' } = {}) {
   await notify(rental.renter, {
     type: 'rental', email: true, link: `/rentals/${rental._id}`,
     title: by === 'system' ? 'انرفض طلبك تلقائياً' : 'الشركة رفضت طلب الحجز',
-    body: `${carName(car)} · ${by === 'system' ? 'الشركة ما ردّت خلال 12 ساعة.' : (reason || '')} رجعلك المبلغ كامل (₪${rental.total}).`,
+    body: `${carName(car)} · ${by === 'system' ? `الشركة ما ردّت خلال ${rules.responseHours} ساعات دوام.` : (reason || '')} رجعلك المبلغ كامل (₪${rental.total}).`,
   });
 }
 
-// Free cancellation before acceptance and during the first hours after it; otherwise a share is retained.
+// End of the free cancellation window of a confirmed rental: 24h after acceptance, never past 24h before
+// pick-up; when pick-up was less than 48h away at acceptance, only 1 hour.
+export function freeCancelUntil(rental) {
+  const accepted = new Date(rental.acceptedAt).getTime();
+  const start = new Date(rental.startDate).getTime();
+  if (start - accepted < rules.shortNoticeHours * HOUR) return new Date(accepted + rules.shortNoticeFreeHours * HOUR);
+  return new Date(Math.min(accepted + rules.freeCancelHoursAfterAccept * HOUR, start - rules.freeCancelMinHoursBeforePickup * HOUR));
+}
+
+// Charge after the free window, by the time left to pick-up: >14 days 10%, 7–14 25%, 2–7 50%, <2 days 75%.
+export function cancelFeeRate(rental, now = new Date()) {
+  const daysLeft = (new Date(rental.startDate) - now) / DAY;
+  return rules.cancelFeeTiers.find((t) => daysLeft > t.days)?.rate ?? rules.cancelFeeTiers.at(-1).rate;
+}
+
 export function cancellationTerms(rental, now = new Date()) {
   if (rental.status === 'pending') return { free: true, chargeRate: 0 };
-  const freeUntil = new Date(rental.acceptedAt.getTime() + rules.freeCancelHoursAfterAccept * HOUR);
+  const freeUntil = freeCancelUntil(rental);
   const free = now <= freeUntil;
-  return { free, freeUntil, chargeRate: free ? 0 : rules.lateCancelChargeRate };
+  const chargeRate = free ? 0 : cancelFeeRate(rental, now);
+  const charge = Math.round(rental.total * chargeRate * 100) / 100;
+  return { free, freeUntil, chargeRate, charge, refund: Math.round((rental.total - charge) * 100) / 100 };
 }
 
 export async function cancelByRenter(rental) {
@@ -36,65 +53,105 @@ export async function cancelByRenter(rental) {
   rental.status = 'cancelled';
   rental.cancelledBy = 'renter';
   rental.cancelledAt = new Date();
+  rental.cancelFeeRate = terms.chargeRate;
   await rental.save();
   if (terms.free) await refundFull(rental._id);
   else await transferToCompany(rental._id, terms.chargeRate);
   await notify(rental.company, {
     type: 'rental', email: true, link: `/company/rentals/${rental._id}`,
     title: `المستأجر لغى الحجز ${rental.code}`,
-    body: terms.free ? 'الإلغاء كان مجاني.' : `انخصم ${terms.chargeRate * 100}% من المبلغ لصالحك.`,
+    body: terms.free ? 'الإلغاء كان مجاني.' : `انخصم ${pct(terms.chargeRate)} من المبلغ لصالحك (بعد العمولة بينضاف لمستحقاتك).`,
   });
   return terms;
 }
 
-// Late return: within the grace period it is free; after it, every started 24h of lateness costs a full day.
-export function lateTerms(rental, returnedAt = new Date()) {
-  const lateMs = new Date(returnedAt) - new Date(rental.endDate);
-  const lateDays = lateMs > rules.lateGraceHours * HOUR ? Math.ceil(lateMs / DAY) : 0;
-  return {
-    lateMinutes: Math.max(0, Math.round(lateMs / 60000)),
-    lateDays,
-    fee: lateDays * rental.dailyPrice,
-    graceUntil: new Date(new Date(rental.endDate).getTime() + rules.lateGraceHours * HOUR),
-  };
-}
+// ---- Checkout lock: a car is held for one renter for 30 minutes while they pay ----
 
-// Extensions: only while the renter has the car, and only until a set time before the return.
-export function extensionTerms(rental, now = new Date()) {
-  const deadline = new Date(new Date(rental.endDate).getTime() - rules.extensionMinHoursBefore * HOUR);
-  const pending = (rental.extensions || []).find((e) => e.status === 'pending') || null;
-  let reason = '';
-  if (rental.status !== 'active') reason = 'بتقدر تطلب تمديد بعد ما تستلم السيارة.';
-  else if (pending) reason = 'عندك طلب تمديد لسا بستنى رد الشركة.';
-  else if (now > deadline) reason = `فات وقت طلب التمديد: لازم ينطلب قبل موعد التسليم بـ${rules.extensionMinHoursBefore} ساعة على الأقل.`;
-  return { allowed: !reason, reason, deadline, pending, minHoursBefore: rules.extensionMinHoursBefore };
-}
+const lockFree = (renterId, now) => ({ $or: [{ lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }, { lockedBy: renterId }] });
 
-// Refund the held payment of an extension that did not go through.
-export async function closeExtension(rental, ext, { status, reason }) {
-  ext.status = status;
-  ext.reason = reason;
-  ext.respondedAt = new Date();
-  await rental.save();
-  await refundPayment(await Payment.findOne({ rental: rental._id, kind: 'extension', extension: ext._id }));
-}
-
-export async function expirePendingRentals() {
+// Atomically takes (or renews) the hold on a car. Any other car the renter held is released first,
+// so a renter holds one car at a time. Returns the expiry, or null when someone else holds the car.
+export async function lockCar(carId, renterId) {
   const now = new Date();
-  const expired = await Rental.find({ status: 'pending', respondBy: { $lt: now } });
-  for (const r of expired) await rejectRental(r, { by: 'system' });
+  await Car.updateMany({ lockedBy: renterId, _id: { $ne: carId } }, { $unset: { lockedBy: 1, lockExpiresAt: 1 } });
+  const lockExpiresAt = new Date(now.getTime() + rules.checkoutLockMinutes * 60000);
+  const car = await Car.findOneAndUpdate({ _id: carId, ...lockFree(renterId, now) }, { lockedBy: renterId, lockExpiresAt }, { new: true });
+  return car ? lockExpiresAt : null;
+}
 
-  const withStale = await Rental.find({ extensions: { $elemMatch: { status: 'pending', respondBy: { $lt: now } } } });
-  for (const r of withStale) {
-    for (const ext of r.extensions.filter((e) => e.status === 'pending' && e.respondBy < now)) {
-      await closeExtension(r, ext, { status: 'expired', reason: 'الشركة ما ردّت بالوقت' });
-      await notify(r.renter, {
-        type: 'rental', email: true, link: `/rentals/${r._id}`,
-        title: 'طلب التمديد انتهى بدون رد', body: `الشركة ما ردّت، فرجعلك ₪${ext.amount}. موعد التسليم بضل زي ما هو.`,
-      });
+export const holdsLock = (car, renterId, now = new Date()) => String(car.lockedBy) === String(renterId) && car.lockExpiresAt > now;
+export const lockedByOther = (car, renterId, now = new Date()) => car.lockExpiresAt > now && String(car.lockedBy) !== String(renterId || '');
+
+export function releaseLock(carId, renterId) {
+  return Car.updateOne({ _id: carId, lockedBy: renterId }, { $unset: { lockedBy: 1, lockExpiresAt: 1 } });
+}
+
+// ---- Jobs run every minute by the scheduler ----
+
+export async function expirePendingRentals(now = new Date()) {
+  const expired = await Rental.find({ status: 'pending', respondBy: { $lt: now } });
+  for (const r of expired) await rejectRental(r, { by: 'system' }); // eslint-disable-line no-await-in-loop
+  return expired.length;
+}
+
+export function clearExpiredLocks(now = new Date()) {
+  return Car.updateMany({ lockExpiresAt: { $lte: now } }, { $unset: { lockedBy: 1, lockExpiresAt: 1 } });
+}
+
+// Confirmed rentals whose period ended without a pick-up: the company keeps 100% minus commission.
+export async function markNotPickedUp(now = new Date()) {
+  const list = await Rental.find({ status: 'confirmed', endDate: { $lte: now } });
+  for (const r of list) {
+    r.status = 'not_picked_up';
+    await r.save(); // eslint-disable-line no-await-in-loop
+    await transferToCompany(r._id, 1); // eslint-disable-line no-await-in-loop
+    const car = await Car.findById(r.car); // eslint-disable-line no-await-in-loop
+    await notify(r.renter, { // eslint-disable-line no-await-in-loop
+      type: 'rental', email: true, link: `/rentals/${r._id}`,
+      title: `ما استلمت السيارة ${r.code}`, body: `${carName(car)} · انتهت فترة الإيجار بدون استلام، فالمبلغ ما برجع حسب الشروط.`,
+    });
+    await notify(r.company, { // eslint-disable-line no-await-in-loop
+      type: 'rental', email: true, link: `/company/rentals/${r._id}`,
+      title: `الحجز ${r.code} صار "ما انستلم"`, body: `${carName(car)} · الزبون ما استلم، والمبلغ ناقص العمولة انضاف لمستحقاتك.`,
+    });
+  }
+  return list.length;
+}
+
+// Active rentals the company never closed: completed automatically 24h after the return time.
+export async function autoCompleteRentals(now = new Date()) {
+  const list = await Rental.find({ status: 'active', endDate: { $lte: new Date(now.getTime() - rules.autoCompleteHours * HOUR) } });
+  for (const r of list) {
+    Object.assign(r, { status: 'completed', completedBy: 'system', returnConfirmedAt: now });
+    await r.save(); // eslint-disable-line no-await-in-loop
+    await notify(r.renter, { type: 'rental', link: `/rentals/${r._id}`, title: 'خلصت رحلتك', body: 'قيّم الشركة والسيارة عشان تساعد باقي المستأجرين.' }); // eslint-disable-line no-await-in-loop
+    await notify(r.company, { type: 'rental', link: `/company/rentals/${r._id}`, title: `اكتمل الحجز ${r.code} تلقائياً`, body: `مرّ ${rules.autoCompleteHours} ساعة على موعد التسليم بدون تأكيد.` }); // eslint-disable-line no-await-in-loop
+  }
+  return list.length;
+}
+
+// Reminders: at pick-up time, 2 hours after it if not picked up yet, and at return time. Each is sent once.
+export async function sendReminders(now = new Date()) {
+  const jobs = [
+    { key: 'pickup', filter: { status: 'confirmed', startDate: { $lte: now } }, renter: 'موعد استلام السيارة هلأ', company: 'موعد استلام سيارة عندك هلأ' },
+    { key: 'pickup_late', filter: { status: 'confirmed', startDate: { $lte: new Date(now.getTime() - rules.pickupReminderHours * HOUR) } }, renter: 'لسا ما استلمت السيارة', company: 'الزبون لسا ما استلم السيارة' },
+    { key: 'return', filter: { status: 'active', endDate: { $lte: now } }, renter: 'موعد تسليم السيارة هلأ', company: 'موعد رجوع سيارة عندك هلأ' },
+  ];
+  let sent = 0;
+  for (const job of jobs) {
+    const list = await Rental.find({ ...job.filter, remindersSent: { $ne: job.key } }); // eslint-disable-line no-await-in-loop
+    for (const r of list) {
+      // Claim the reminder first, so two servers never send it twice.
+      const claimed = await Rental.updateOne({ _id: r._id, remindersSent: { $ne: job.key } }, { $push: { remindersSent: job.key } }); // eslint-disable-line no-await-in-loop
+      if (!claimed.modifiedCount) continue; // eslint-disable-line no-continue
+      const car = await Car.findById(r.car).select('brand model year'); // eslint-disable-line no-await-in-loop
+      const when = job.key === 'return' ? r.endDate : r.startDate;
+      await notify(r.renter, { type: 'rental', email: true, link: `/rentals/${r._id}`, title: job.renter, body: `${carName(car)} · ${r.code} · ${fmt(when)}` }); // eslint-disable-line no-await-in-loop
+      await notify(r.company, { type: 'rental', link: `/company/rentals/${r._id}`, title: job.company, body: `${carName(car)} · ${r.code} · ${fmt(when)}` }); // eslint-disable-line no-await-in-loop
+      sent += 1;
     }
   }
-  return expired.length;
+  return sent;
 }
 
 export { transferToCompany, refundFull };

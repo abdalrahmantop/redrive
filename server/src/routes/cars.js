@@ -8,7 +8,7 @@ import { carUpload, fileUrl } from '../middleware/upload.js';
 import { privateRef, signedFileUrl } from '../services/files.js';
 import { wrap, httpError } from '../middleware/error.js';
 import { BLOCKING_STATUSES, clashQuery } from '../services/availability.js';
-import { closedReason } from '../services/hours.js';
+import { closedReason, addWorkingHours } from '../services/hours.js';
 import { rules } from '../config.js';
 import { estimatePrice } from '../services/price.js';
 import { notifyAdmins } from '../services/notify.js';
@@ -28,7 +28,7 @@ function distanceKm(from, p) {
 
 // Shared by the search and the near-me search. Only approved cars of verified companies, free for the
 // whole period (with the gap between rentals), and, when times are given, inside the branch hours.
-async function searchCars(query, extra = {}) {
+async function searchCars(query, extra = {}, userId = null) {
   const { city, start, end, minPrice, maxPrice, transmission, fuel, brand, model, seats, minYear, q, sort, lat, lng } = query;
   const filter = { status: 'available', ...extra };
   if (city) filter.city = city;
@@ -40,6 +40,8 @@ async function searchCars(query, extra = {}) {
   if (minYear) filter.year = { $gte: Number(minYear) };
   if (minPrice || maxPrice) filter.dailyPrice = { ...(minPrice && { $gte: Number(minPrice) }), ...(maxPrice && { $lte: Number(maxPrice) }) };
   if (q) filter.$or = [{ brand: new RegExp(escapeRe(q), 'i') }, { model: new RegExp(escapeRe(q), 'i') }];
+  // A car held by another renter at checkout is not shown (SR-08.2).
+  filter.$and = [{ $or: [{ lockExpiresAt: null }, { lockExpiresAt: { $lte: new Date() } }, ...(userId ? [{ lockedBy: userId }] : [])] }];
 
   let s; let e;
   if (start && end) {
@@ -70,21 +72,21 @@ async function searchCars(query, extra = {}) {
     newest: (a, b) => b.createdAt - a.createdAt,
   };
   cars.sort(sorters[sort] || ((a, b) => (b.ratingAvg * 10 - b.dailyPrice / 50) - (a.ratingAvg * 10 - a.dailyPrice / 50)));
-  cars.forEach((c) => { delete c.documents; delete c.plateNumber; delete c.plateKey; delete c.geo; });
+  cars.forEach((c) => { delete c.documents; delete c.plateNumber; delete c.plateKey; delete c.geo; delete c.lockedBy; delete c.lockExpiresAt; });
   return cars;
 }
 
 // Public search: city, dates (with optional times), price, transmission, fuel, brand, model, seats, minYear, q, sort, lat/lng
-router.get('/', wrap(async (req, res) => {
-  res.json({ cars: await searchCars(req.query) });
+router.get('/', optionalAuth, wrap(async (req, res) => {
+  res.json({ cars: await searchCars(req.query, {}, req.user?._id) });
 }));
 
 // Cars within the near-me radius (20 km) of the renter's position, nearest first unless another sort is asked.
-router.get('/nearby', wrap(async (req, res) => {
+router.get('/nearby', optionalAuth, wrap(async (req, res) => {
   const lat = Number(req.query.lat); const lng = Number(req.query.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw httpError(400, 'الموقع مش صحيح');
   const geo = { $geoWithin: { $centerSphere: [[lng, lat], rules.nearbyKm / 6378.1] } };
-  const cars = await searchCars({ ...req.query, city: '', sort: req.query.sort || 'distance' }, { geo });
+  const cars = await searchCars({ ...req.query, city: '', sort: req.query.sort || 'distance' }, { geo }, req.user?._id);
   res.json({ cars, radiusKm: rules.nearbyKm });
 }));
 
@@ -99,7 +101,7 @@ router.get('/mine', auth, requireRole('company'), wrap(async (req, res) => {
 }));
 
 router.get('/favorites', auth, wrap(async (req, res) => {
-  const user = await User.findById(req.user._id).populate({ path: 'favorites', match: { status: 'available' }, select: '-documents -plateNumber -plateKey -geo', populate: { path: 'company', select: 'name' } });
+  const user = await User.findById(req.user._id).populate({ path: 'favorites', match: { status: 'available' }, select: '-documents -plateNumber -plateKey -geo -lockedBy -lockExpiresAt', populate: { path: 'company', select: 'name' } });
   res.json({ cars: user.favorites });
 }));
 
@@ -116,7 +118,7 @@ router.get('/company/:companyId', wrap(async (req, res) => {
     .select('name city company.address company.phone company.description company.location company.hours ratingAvg ratingCount createdAt').lean();
   if (!company) throw httpError(404, 'الشركة مش موجودة');
   const [cars, reviews, trips] = await Promise.all([
-    Car.find({ company: company._id, status: 'available' }).select('-documents -plateNumber -plateKey -geo').lean(),
+    Car.find({ company: company._id, status: 'available' }).select('-documents -plateNumber -plateKey -geo -lockedBy -lockExpiresAt').lean(),
     Review.find({ targetUser: company._id, targetType: 'company' }).populate('author', 'name').sort('-createdAt').limit(20).lean(),
     Rental.countDocuments({ company: company._id, status: 'completed' }),
   ]);
@@ -134,10 +136,12 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
     Review.find({ car: car._id, targetType: 'car' }).populate('author', 'name').sort('-createdAt').lean(),
     Rental.countDocuments({ company: car.company._id, status: 'completed' }),
   ]);
-  delete car.plateKey; delete car.geo;
+  const lockedByOther = car.lockExpiresAt > new Date() && String(car.lockedBy) !== String(req.user?._id || '');
+  delete car.plateKey; delete car.geo; delete car.lockedBy; delete car.lockExpiresAt;
   if (!isOwner && !isAdmin) { delete car.documents; delete car.plateNumber; } else car.documents = car.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) }));
   const favorite = req.user?.favorites?.some((f) => String(f) === String(car._id)) || false;
-  res.json({ car, bookings, reviews, companyTrips, favorite });
+  // Pick-up can't be before the company's 3-working-hour answer deadline.
+  res.json({ car, bookings, reviews, companyTrips, favorite, lockedByOther, earliestPickup: addWorkingHours(car.company, new Date(), rules.responseHours) });
 }));
 
 

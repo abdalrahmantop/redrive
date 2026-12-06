@@ -7,13 +7,14 @@ import { CarImage, Empty, ErrorBox, Icon, Loading, PageHead, StatusBadge, useLoa
 import { RENTAL_STATUS, carName, daysWord, fmtDateTime, money } from '../labels.js';
 
 const TABS = [
-  { k: 'current', label: 'الحالية', s: ['pending', 'confirmed', 'active'], empty: 'ما عندك حجوزات حالية' },
-  { k: 'past', label: 'السابقة', s: ['completed'], empty: 'لسا ما خلّصت أي رحلة' },
-  { k: 'cancelled', label: 'الملغية والمرفوضة', s: ['cancelled', 'rejected', 'no_show'], empty: 'ما في حجوزات ملغية أو مرفوضة' },
+  { k: 'upcoming', label: 'القادمة', s: ['pending', 'confirmed'], empty: 'ما عندك حجوزات قادمة' },
+  { k: 'active', label: 'الجارية', s: ['active'], empty: 'ما في سيارة معك هلأ' },
+  { k: 'completed', label: 'المكتملة', s: ['completed'], empty: 'لسا ما خلّصت أي رحلة' },
+  { k: 'cancelled', label: 'الملغية', s: ['cancelled', 'rejected', 'not_picked_up'], empty: 'ما في حجوزات ملغية أو مرفوضة' },
 ];
 
 export default function MyRentals() {
-  const [tab, setTab] = useState('current');
+  const [tab, setTab] = useState('upcoming');
   const [cancel, setCancel] = useState(null);
   const [review, setReview] = useState(null);
   const { data, loading, error, reload, refresh } = useLoad(() => api('/rentals/mine'));

@@ -34,9 +34,9 @@ export async function seed() {
   ]);
 
   const [omar, layan] = await User.create([
-    { ...verified, role: 'renter', name: 'عمر شجاعية', email: 'omar@redrive.ps', phone: '+970590000010', city: 'ramallah', documents: docs(['nationalId', 'drivingLicense']) },
-    { ...verified, role: 'renter', name: 'ليان حمدان', email: 'layan@redrive.ps', phone: '+970590000011', city: 'ramallah', documents: docs(['nationalId', 'drivingLicense']) },
-    { ...verified, status: 'pending', role: 'renter', name: 'يوسف بركات', email: 'yousef@redrive.ps', phone: '+970590000012', city: 'bethlehem', documents: docs(['nationalId', 'drivingLicense']) },
+    { ...verified, role: 'renter', name: 'عمر شجاعية', email: 'omar@redrive.ps', phone: '+970590000010', city: 'ramallah', dateOfBirth: new Date('1998-04-12'), documents: docs(['nationalId', 'drivingLicense']) },
+    { ...verified, role: 'renter', name: 'ليان حمدان', email: 'layan@redrive.ps', phone: '+970590000011', city: 'ramallah', dateOfBirth: new Date('2001-09-03'), documents: docs(['nationalId', 'drivingLicense']) },
+    { ...verified, status: 'pending', role: 'renter', name: 'يوسف بركات', email: 'yousef@redrive.ps', phone: '+970590000012', city: 'bethlehem', dateOfBirth: new Date('1995-01-20'), documents: docs(['nationalId', 'drivingLicense']) },
   ]);
 
   const base = { availableFrom: at10(-30), availableTo: at10(120), status: 'available', photos: [], documents: docs(['registration']) };
@@ -66,17 +66,17 @@ export async function seed() {
     const commission = Math.round(r.total * 0.1);
     await Payment.create({
       rental: r._id, renter: r.renter, company: r.company, amount: r.total, gatewayRef: 'sim_seed', status: payStatus,
-      ...(payStatus === 'transferred' && { commission, transferAmount: r.total - commission, transferredAt: r.startDate }),
+      ...(payStatus === 'transferred' && { commission, transferAmount: r.total - commission, transferredAt: r.startDate, payoutStatus: 'due' }),
     });
     return r;
   };
 
-  await mk({ renter: omar._id, car: explorer, startDate: at10(8), endDate: at10(11), status: 'pending', respondBy: new Date(Date.now() + 11 * 3600000) }, 'held');
+  await mk({ renter: omar._id, car: explorer, startDate: at10(8), endDate: at10(11), status: 'pending', respondBy: new Date(Date.now() + 2 * 3600000) }, 'held');
   await mk({ renter: layan._id, car: tucson, startDate: at10(0), endDate: at10(2), status: 'confirmed', acceptedAt: new Date(Date.now() - 2 * DAY) }, 'held');
   const done = await mk({ renter: layan._id, car: corolla, startDate: at10(-12), endDate: at10(-9), status: 'completed', acceptedAt: at10(-14), pickupConfirmedAt: at10(-12), returnConfirmedAt: at10(-9), renterReviewed: true, companyReviewed: true }, 'transferred');
   await mk({ renter: omar._id, car: explorer, startDate: at10(-25), endDate: at10(-21), status: 'completed', acceptedAt: at10(-27), pickupConfirmedAt: at10(-25), returnConfirmedAt: at10(-21) }, 'transferred');
-  // In progress now: Omar has the Sportage until the day after tomorrow (try an extension request),
-  // and Layan's Octavia was due back 3 hours ago (the company can record a late return).
+  // In progress now: Omar has the Sportage until the day after tomorrow,
+  // and Layan's Octavia was due back 3 hours ago (the company confirms the return; after 24h it completes on its own).
   await mk({ renter: omar._id, car: sportage, startDate: at10(-1), endDate: at10(2), status: 'active', acceptedAt: at10(-2), pickupConfirmedAt: at10(-1), termsAcceptedAt: at10(-2), termsVersion: '2026-11' }, 'transferred');
   const overdueEnd = new Date(Date.now() - 3 * 3600000);
   await mk({ renter: layan._id, car: octavia, startDate: new Date(overdueEnd.getTime() - 2 * DAY), endDate: overdueEnd, status: 'active', acceptedAt: new Date(overdueEnd.getTime() - 3 * DAY), pickupConfirmedAt: new Date(overdueEnd.getTime() - 2 * DAY), termsAcceptedAt: new Date(overdueEnd.getTime() - 3 * DAY), termsVersion: '2026-11' }, 'transferred');

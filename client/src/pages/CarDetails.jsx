@@ -5,8 +5,9 @@ import { useAuth } from '../auth.jsx';
 import Calendar from '../components/Calendar.jsx';
 import { CarImage, ErrorBox, Icon, Loading, Stars, useLoad } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
-import { CITIES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, carName, initial, countDays, dayName, daysWord, isoDay, money, fmtDate, slotsForDay } from '../labels.js';
+import { CITIES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, carName, initial, countDays, dayName, daysWord, isoDay, money, fmtDate, fmtDateTime, slotsForDay } from '../labels.js';
 import { OpeningHours } from '../components/Hours.jsx';
+import { feeTierLines, freeWindowText, usePolicies } from '../components/Policies.jsx';
 
 export function bookedDays(bookings, statuses = ['confirmed', 'active']) {
   const set = new Set();
@@ -21,6 +22,7 @@ export default function CarDetails() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const policies = usePolicies();
   const { data, loading, error } = useLoad(() => api(`/cars/${id}`), [id]);
   // Links may carry "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm"; the calendar works on days, the time is picked separately.
   const [start, setStart] = useState((params.get('start') || '').slice(0, 10));
@@ -44,22 +46,24 @@ export default function CarDetails() {
 
   if (loading) return <Loading lines={5} />;
   if (error) return <main className="container page-body"><ErrorBox error={error} /></main>;
-  const { car, bookings, reviews, companyTrips } = data;
+  const { car, bookings, reviews, companyTrips, lockedByOther } = data;
+  // The company has 3 working hours to answer, so pick-up starts after that deadline.
+  const earliest = data.earliestPickup ? new Date(data.earliestPickup) : new Date();
   const isFav = fav ?? data.favorite;
   const canBook = user?.role !== 'company' && user?.role !== 'admin';
   const booked = bookedDays(bookings);
   const blocked = new Set(car.blockedDates.map(isoDay));
   const from = isoDay(car.availableFrom); const to = isoDay(car.availableTo); const today = isoDay(Date.now());
-  const unavailable = (k) => k < today || k < from || k > to || booked.has(k) || blocked.has(k);
-  // Hours come from the branch's opening hours on each day; today only offers hours still ahead.
-  const nowHour = new Date().getHours();
-  const startSlots = slotsForDay(car.company, start).filter((h) => start !== today || Number(h.slice(0, 2)) > nowHour);
+  const firstDay = isoDay(earliest) > today ? isoDay(earliest) : today;
+  const unavailable = (k) => k < firstDay || k < from || k > to || booked.has(k) || blocked.has(k);
+  // Hours come from the branch's opening hours on each day, and none before the earliest pick-up.
+  const startSlots = slotsForDay(car.company, start).filter((h) => new Date(`${start}T${h}:00`) >= earliest);
   const endSlots = slotsForDay(car.company, end);
   const st = startSlots.includes(startTime) ? startTime : startSlots[0];
   const et = endSlots.includes(endTime) ? endTime : endSlots[0];
   const pickupAt = start && st ? new Date(`${start}T${st}:00`) : null;
   const returnAt = end && et ? new Date(`${end}T${et}:00`) : null;
-  const tooSoon = pickupAt && pickupAt < new Date();
+  const tooSoon = pickupAt && pickupAt < earliest;
   const days = pickupAt && returnAt && returnAt > pickupAt && !tooSoon ? countDays(pickupAt, returnAt) : 0;
   const photos = car.photos.slice(0, 6);
 
@@ -179,9 +183,9 @@ export default function CarDetails() {
             <section className="panel" aria-labelledby="terms-title">
               <h2 id="terms-title">شروط الإيجار</h2>
               <ul className="check-list">
-                <li><Icon name="check" size={18} /><span>الإلغاء مجاني قبل موافقة الشركة، ولأول 6 ساعات بعد الموافقة. بعدها بينخصم 60% من المبلغ.</span></li>
-                <li><Icon name="check" size={18} /><span>إذا ما وصلت خلال ساعتين من موعد الاستلام، الشركة بتقدر تسجّل عدم حضور وبينخصم 60%.</span></li>
-                <li><Icon name="check" size={18} /><span>بتوقّع عقد الإيجار عند الشركة وقت الاستلام، وشروط الوقود والتأمين حسب سياسة الشركة.</span></li>
+                <li><Icon name="check" size={18} /><span>{freeWindowText(policies)}</span></li>
+                <li><Icon name="check" size={18} /><span>بعد الفترة المجانية بينخصم: {feeTierLines(policies).join('، ')}.</span></li>
+                <li><Icon name="check" size={18} /><span>ما في تمديد، والإرجاع بكّير ما بيرجّع مصاري. إذا ما استلمت السيارة لحد نهاية الفترة، المبلغ ما برجع.</span></li>
               </ul>
               <Link to="/terms" className="small">اقرأ الشروط والسياسات كاملة</Link>
             </section>
@@ -224,9 +228,11 @@ export default function CarDetails() {
                   </select>
                 </label>
               </div>
-              {start && !startSlots.length && <div className="alert amber small">{start === today ? 'خلص دوام الفرع اليوم.' : `الفرع مسكّر يوم ${dayName(start)}.`} اختار يوم استلام ثاني.</div>}
+              {start && !startSlots.length && <div className="alert amber small">{slotsForDay(car.company, start).length ? `ما في ساعات استلام متاحة هاليوم (أبكر استلام ${fmtDateTime(earliest)}).` : `الفرع مسكّر يوم ${dayName(start)}.`} اختار يوم استلام ثاني.</div>}
               {end && !endSlots.length && <div className="alert amber small">الفرع مسكّر يوم {dayName(end)}. اختار يوم تسليم ثاني.</div>}
-              {tooSoon && <div className="alert amber small">ساعة الاستلام فاتت. اختار ساعة بعد الساعة هلأ.</div>}
+              {tooSoon && <div className="alert amber small">أبكر وقت استلام {fmtDateTime(earliest)}.</div>}
+              {lockedByOther && <div className="alert amber small">في حدا ثاني عم يكمّل حجز هالسيارة هلأ. جرّب كمان شوي.</div>}
+              <span className="muted small">أبكر استلام: {fmtDateTime(earliest)} (بعد مهلة رد الشركة).</span>
               {days > 0 && (
                 <>
                   <div className="sum-line"><span>{money(car.dailyPrice)} × {daysWord(days)}</span><span>{money(car.dailyPrice * days)}</span></div>
@@ -235,12 +241,12 @@ export default function CarDetails() {
                 </>
               )}
               {canBook ? (
-                <button type="button" className="btn lg block" disabled={!days} onClick={() => navigate(`/checkout/${car._id}?start=${start}T${st}&end=${end}T${et}`)}>اطلب الحجز</button>
+                <button type="button" className="btn lg block" disabled={!days || lockedByOther} onClick={() => navigate(`/checkout/${car._id}?start=${start}T${st}&end=${end}T${et}`)}>اطلب الحجز</button>
               ) : <div className="alert">الحجز متاح لحسابات المستأجرين بس.</div>}
               {!end && <span className="muted small">اختار يوم التسليم من التقويم عشان نحسبلك المجموع.</span>}
               <ul className="note-list">
-                <li><Icon name="lock" size={16} />بتدفع المبلغ كامل أونلاين، وبيضل محجوز لحد ما الشركة توافق.</li>
-                <li><Icon name="clock" size={16} />إذا رفضت أو ما ردّت خلال 12 ساعة، بترجعلك المصاري كاملة.</li>
+                <li><Icon name="lock" size={16} />بتدفع المبلغ كامل أونلاين، وبيضل عند المنصة لحد ما الشركة توافق.</li>
+                <li><Icon name="clock" size={16} />إذا رفضت أو ما ردّت خلال {policies.responseHours} ساعات دوام، بترجعلك المصاري كاملة.</li>
               </ul>
             </div>
           </aside>
