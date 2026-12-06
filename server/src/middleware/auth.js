@@ -21,9 +21,18 @@ export async function auth(req, res, next) {
   }
 }
 
+// Public routes: a valid token adds the user; a missing, expired or invalid token means a guest,
+// so an old session never breaks the search, car pages or the assistant.
 export async function optionalAuth(req, res, next) {
-  if (!req.headers.authorization) return next();
-  return auth(req, res, next);
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    try {
+      const { id } = jwt.verify(header.slice(7), config.jwtSecret);
+      const user = await User.findById(id);
+      if (user && !['blocked', 'deleted'].includes(user.status)) req.user = user;
+    } catch { /* treated as a guest */ }
+  }
+  next();
 }
 
 export const requireRole = (...roles) => (req, res, next) => (

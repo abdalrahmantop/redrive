@@ -125,9 +125,13 @@ router.get('/favorites', auth, wrap(async (req, res) => {
 router.post('/:id/favorite', auth, requireRole('renter'), wrap(async (req, res) => {
   const id = req.params.id;
   const has = req.user.favorites.some((f) => String(f) === id);
-  req.user.favorites = has ? req.user.favorites.filter((f) => String(f) !== id) : [...req.user.favorites, id];
-  await req.user.save();
-  res.json({ favorite: !has });
+  // Toggles, or sets it when the body says { favorite: true|false } (POST/DELETE /api/favorites/:carId).
+  const want = typeof req.body?.favorite === 'boolean' ? req.body.favorite : !has;
+  if (want !== has) {
+    req.user.favorites = want ? [...req.user.favorites, id] : req.user.favorites.filter((f) => String(f) !== id);
+    await req.user.save();
+  }
+  res.json({ favorite: want });
 }));
 
 router.get('/company/:companyId', wrap(async (req, res) => {

@@ -51,7 +51,7 @@ router.post('/', optionalAuth, wrap(async (req, res) => {
   const sessionId = String(req.body.sessionId || '').slice(0, 64);
   // Earlier turns of this chat (same session and same signed-in user), so follow-up questions have context.
   const history = sessionId
-    ? (await ChatMessage.find({ sessionId, user: req.user?._id ?? null }).sort('-createdAt').limit(10).lean()).reverse()
+    ? (await ChatMessage.find({ sessionId, user: req.user?._id ?? null }).sort({ createdAt: -1, _id: -1 }).limit(10).lean()).reverse()
     : [];
   const answer = (await askAssistant(history, text, req.user?._id)) || (await builtInReply(text, req.user?._id));
   await ChatMessage.create([

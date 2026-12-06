@@ -25,6 +25,7 @@ import companyRoutes from './routes/company.js';
 import adminRoutes from './routes/admin.js';
 import notificationRoutes from './routes/notifications.js';
 import chatRoutes from './routes/chat.js';
+import { reportAliases } from './routes/aliases.js';
 import reportRoutes from './routes/reports.js';
 
 const app = express();
@@ -39,6 +40,8 @@ app.get('/api/files/:name', (req, res) => {
   return res.sendFile(file, (err) => { if (err && !res.headersSent) res.status(404).json({ message: 'الملف مش موجود' }); });
 });
 
+// Report endpoint names (PUT /api/rentals/:id/accept, /api/chatbot/message, ...) map onto the routes below.
+app.use(reportAliases);
 app.use('/api/auth', authRoutes);
 app.use('/api/cars', carRoutes);
 app.use('/api/rentals', rentalRoutes);

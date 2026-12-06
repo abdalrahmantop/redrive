@@ -43,12 +43,22 @@ Payments: with Stripe the renter is charged when sending the request; refunds go
 
 Sandbox card: any number like `4242 4242 4242 4242`; numbers ending in `0002` are declined.
 
-## Business rules (from the design)
-- Renter pays the full amount online; it is held by the gateway.
-- Company must respond within 12 hours, otherwise the request is rejected and refunded automatically.
-- Accepting a request auto-rejects overlapping pending requests.
-- Renter cancellation: free before acceptance and for 6 hours after; then 60% is retained.
-- Company cancels a confirmed rental → full refund.
-- Company confirms pick-up → payment transferred to the company minus 10% commission.
-- No-show (2 hours after start) → 60% retained.
+## Business rules (from the project report; numbers live in `server/src/config.js`, served at `GET /api/policies`)
+- Renter pays the full amount online; the platform holds it until the company answers. The car is held for the renter for 30 minutes at checkout.
+- The company has 3 working hours (branch opening hours) to accept or reject; otherwise the request is rejected and refunded automatically. Accepting rejects overlapping pending requests.
+- 2-hour gap between rentals of the same car. Each started 24 hours counts as one day.
+- Renter cancellation: free while pending and for 24 hours after acceptance (never later than 24 hours before pick-up; 1 hour when pick-up was under 48 hours away). After that: more than 14 days before pick-up 10%, 7–14 days 25%, 2–7 days 50%, under 2 days 75%.
+- No extensions. A confirmed rental not picked up by its end becomes "Not Picked Up": the company keeps the amount minus commission.
+- An active rental the company does not close completes automatically 24 hours after the return time.
+- Commission 10%. Company earnings are grouped monthly; the admin transfers them to the company IBAN and records the reference. IBAN changes need admin approval.
+- Renter and company rate each other within 14 days of the trip end.
+- Every notification is in-app (real time) and by email. Reminders 24 hours before pick-up and return, at pick-up, 2 hours after a missed pick-up, and at return.
+- Accounts created by the admin are verified and get a one-time 48-hour link to set the password. Blocking cancels the account's pending and confirmed rentals with a full refund.
+- Reports (general, car, account) go to the admin, who reviews them and replies.
 - Rental contract is signed at the company office.
+
+## AI assistant
+Claude (`claude-opus-5-5`) with one tool, the site's own car search, so it only suggests cars that are really available. It answers from the live policies, is open to guests, and cannot book, cancel or read accounts. Set `ANTHROPIC_API_KEY` in `server/.env` to turn it on; without it the assistant answers with built-in replies.
+
+## API
+The endpoint names in the report (chapter 4) are served too, mapped onto the routes the client uses: e.g. `PUT /api/rentals/{id}/accept` → `POST /api/rentals/:id/accept`, `POST /api/chatbot/message` → `POST /api/chat`, `POST /api/cars/price-estimate` → `POST /api/cars/estimate-price`. The full list is in `server/src/routes/aliases.js`.
