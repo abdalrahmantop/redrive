@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { fileURLToPath } from 'node:url';
 import User from './models/User.js';
-import Car from './models/Car.js';
+import Car, { normalizePlate } from './models/Car.js';
 import Rental from './models/Rental.js';
 import Payment from './models/Payment.js';
 import Review from './models/Review.js';
@@ -12,6 +12,33 @@ export const TEST_PASSWORD = 'Test1234!';
 
 const DAY = 86400000;
 const at10 = (offsetDays) => { const d = new Date(Date.now() + offsetDays * DAY); d.setHours(10, 0, 0, 0); return d; };
+
+// Photo of each demo car by plate number. Databases seeded before the photos existed have cars with no
+// photos; backfillSeedPhotos() gives those cars their photo at startup and leaves every other car alone.
+const SEED_PHOTOS = {
+  '6-1234-95': '/uploads/seed/ford-explorer.webp',
+  '6-2234-95': '/uploads/seed/hyundai-tucson.webp',
+  '6-3234-95': '/uploads/seed/toyota-corolla.webp',
+  '6-4234-95': '/uploads/seed/kia-picanto.webp',
+  '7-1111-95': '/uploads/seed/kia-sportage.webp',
+  '7-2222-95': '/uploads/seed/skoda-octavia.webp',
+  '7-3333-95': '/uploads/seed/hyundai-i10.webp',
+  '8-1111-95': '/uploads/seed/kia-carnival.webp',
+  '8-2222-95': '/uploads/seed/nissan-xtrail.webp',
+  '6-5234-95': '/uploads/seed/toyota-rav4.webp',
+};
+
+export async function backfillSeedPhotos() {
+  let n = 0;
+  for (const [plate, photo] of Object.entries(SEED_PHOTOS)) {
+    const r = await Car.updateOne( // eslint-disable-line no-await-in-loop
+      { plateKey: normalizePlate(plate), $or: [{ photos: { $size: 0 } }, { photos: { $exists: false } }] },
+      { $set: { photos: [photo] } },
+    );
+    n += r.modifiedCount;
+  }
+  return n;
+}
 
 export async function seed() {
   if (await User.exists({})) return;

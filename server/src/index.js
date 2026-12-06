@@ -26,6 +26,7 @@ import adminRoutes from './routes/admin.js';
 import notificationRoutes from './routes/notifications.js';
 import chatRoutes from './routes/chat.js';
 import { reportAliases } from './routes/aliases.js';
+import { backfillSeedPhotos } from './seed.js';
 import reportRoutes from './routes/reports.js';
 
 const app = express();
@@ -91,6 +92,8 @@ if (inMemory) {
 }
 // Cars got a GeoJSON point (near-me search) and a unique normalized plate; fill them on older cars first.
 await Car.backfillDerived().catch((err) => console.error('[db] car backfill:', err.message));
+// Demo cars seeded before the car photos existed get their photo (cars that have photos are not touched).
+await backfillSeedPhotos().then((n) => n && console.log(`[db] added photos to ${n} demo car(s)`)).catch((err) => console.error('[db] seed photos:', err.message));
 await Car.syncIndexes().catch((err) => console.error('[db] car indexes:', err.message));
 await Settlement.syncIndexes().catch((err) => console.error('[db] settlement indexes:', err.message));
 
