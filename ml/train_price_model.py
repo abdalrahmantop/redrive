@@ -1,7 +1,8 @@
 """Train the daily rental price model and export its coefficients for the Node.js backend.
 
-Usage: python train_price_model.py cars.csv
-CSV columns: brand, fuel, transmission, city, year, seats, daily_price
+Usage: python train_price_model.py cars.csv [price_model.json]
+CSV columns: brand, model, fuel, transmission, city, year, seats, daily_price
+(cities as the app stores them: ramallah, nablus, hebron, ...)
 """
 import json
 import sys
@@ -14,12 +15,13 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
-CATEGORICAL = ["brand", "fuel", "transmission", "city"]
+CATEGORICAL = ["brand", "model", "fuel", "transmission", "city"]
 NUMERIC = ["year", "seats"]
 
 df = pd.read_csv(sys.argv[1])
 for col in CATEGORICAL:
-    df[col] = df[col].str.lower().str.strip()
+    # Same normalization as server/src/services/price.js: lower case, single spaces.
+    df[col] = df[col].astype(str).str.lower().str.strip().str.replace(r"\s+", " ", regex=True)
 
 X, y = df[CATEGORICAL + NUMERIC], df["daily_price"]
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
@@ -50,6 +52,8 @@ for col in NUMERIC:
     model["numeric"][col] = float(coefs[i])
     i += 1
 
-with open("price_model.json", "w") as f:
+out = sys.argv[2] if len(sys.argv) > 2 else "price_model.json"
+model["metrics"] = {"mse": float(mean_squared_error(y_test, pred)), "r2": float(r2_score(y_test, pred)), "rows": int(len(df))}
+with open(out, "w") as f:
     json.dump(model, f, indent=2)
-print("Saved price_model.json")
+print(f"Saved {out}")

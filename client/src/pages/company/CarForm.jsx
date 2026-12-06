@@ -45,6 +45,7 @@ export default function CarForm() {
   const [loc, setLoc] = useState({ lat: user.company?.location?.lat ?? '', lng: user.company?.location?.lng ?? '' });
   const [removed, setRemoved] = useState([]);
   const [ai, setAi] = useState(null);
+  const [aiState, setAiState] = useState({ busy: false, error: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!isNew);
@@ -64,16 +65,27 @@ export default function CarForm() {
     }).catch((e) => setError(e.message)).finally(() => setLoading(false));
   }, [id, isNew]);
 
+  // The suggestion follows the car details (SR-18.2): it is fetched again shortly after brand, model, year,
+  // fuel, transmission, seats or city change. When the model is unavailable the company types its own price.
+  const priceInput = { brand: f.brand, model: f.model.trim(), year: Number(f.year), seats: Number(f.seats), fuel: f.fuel, transmission: f.transmission, city: f.city };
+  const priceKey = JSON.stringify(priceInput);
+  const ready = !loading && priceInput.brand && priceInput.model && String(f.year).length === 4;
+  useEffect(() => {
+    if (!ready) return undefined;
+    const run = { live: true };
+    const t = setTimeout(async () => {
+      setAiState({ busy: true, error: '' });
+      try { const r = await api('/cars/estimate-price', { method: 'POST', body: JSON.parse(priceKey) }); if (run.live) { setAi(r); setAiState({ busy: false, error: '' }); } } catch (e) { if (run.live) { setAi(null); setAiState({ busy: false, error: e.message }); } }
+    }, 600);
+    return () => { run.live = false; clearTimeout(t); };
+  }, [priceKey, ready]);
+
   if (loading) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setPol = (k, v) => setF({ ...f, additionalPolicies: { ...f.additionalPolicies, [k]: v } });
   const booked = bookedDays(bookings);
   const pending = bookedDays(bookings, ['pending']);
 
-  const suggest = async () => {
-    setError('');
-    try { setAi(await api('/cars/estimate-price', { method: 'POST', body: { ...f, year: Number(f.year), seats: Number(f.seats) } })); } catch (e) { setError(e.message); }
-  };
   const toggleDay = (k) => {
     if (booked.has(k) || k < f.availableFrom || k > f.availableTo) return;
     setBlocked((b) => (b.includes(k) ? b.filter((x) => x !== k) : [...b, k]));
@@ -143,19 +155,20 @@ export default function CarForm() {
           <h2 id="price-title" className="panel-title"><span className="ic-tile sm"><Icon name="card" size={16} /></span>السعر اليومي</h2>
           <p className="muted small">النموذج بيقترحلك سعر حسب الماركة والموديل والسنة والوقود وناقل الحركة والمقاعد والمدينة.</p>
           {ai ? (
-            <div className="ai-card">
+            <div className="ai-card" aria-live="polite">
               <div className="col" style={{ gap: 0 }}>
-                <small>السعر المقترح</small>
+                <small>السعر المقترح{aiState.busy ? ' · عم نحدّث…' : ''}</small>
                 <span><span className="v">{money(ai.price)}</span> <small>باليوم</small></span>
-                <small>سيارات شبهها بـ{CITIES[f.city]}: {money(ai.low)}–{money(ai.high)}</small>
+                {ai.similar && <small>{ai.similar.basis === 'model' ? `${f.brand} ${f.model} شبهها على المنصة` : `${f.brand} بـ${CITIES[f.city]}`} ({ai.similar.count}): {ai.similar.low === ai.similar.high ? money(ai.similar.low) : `${money(ai.similar.low)}–${money(ai.similar.high)}`}</small>}
               </div>
               <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn inverse sm" onClick={() => setF({ ...f, dailyPrice: String(ai.price) })}>استخدم هالسعر</button>
-                <button type="button" className="btn ghost sm" style={{ color: '#fff' }} onClick={suggest}>احسب من جديد</button>
+                <button type="button" className="btn inverse sm" onClick={() => setF({ ...f, dailyPrice: String(ai.price) })} disabled={String(ai.price) === String(f.dailyPrice)}>{String(ai.price) === String(f.dailyPrice) ? 'مستخدم' : 'استخدم هالسعر'}</button>
               </div>
             </div>
+          ) : aiState.error ? (
+            <div className="alert amber" role="status">{aiState.error}</div>
           ) : (
-            <button type="button" className="btn secondary" style={{ alignSelf: 'flex-start' }} onClick={suggest} disabled={!f.brand}><Icon name="sparkle" size={18} color="var(--electric)" />اقترح سعر</button>
+            <div className="muted small row" style={{ gap: 8 }} aria-live="polite"><Icon name="sparkle" size={18} color="var(--electric)" />{aiState.busy ? 'عم نحسب السعر المقترح…' : 'عبّي الماركة والموديل والسنة، وبيطلعلك السعر المقترح هون.'}</div>
           )}
           <Field label="سعرك باليوم (₪)" hint="بتقدر تقبل السعر المقترح أو تكتب سعرك."><input className="input" type="number" min="1" inputMode="numeric" value={f.dailyPrice} onChange={set('dailyPrice')} style={{ maxWidth: 220 }} /></Field>
         </section>

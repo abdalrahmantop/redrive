@@ -90,9 +90,26 @@ router.get('/nearby', optionalAuth, wrap(async (req, res) => {
   res.json({ cars, radiusKm: rules.nearbyKm });
 }));
 
-router.post('/estimate-price', auth, requireRole('company'), (req, res) => {
-  res.json(estimatePrice(req.body));
-});
+// AI price suggestion while listing a car (SR-18), with the price range of similar cars already listed.
+router.post('/estimate-price', auth, requireRole('company'), wrap(async (req, res) => {
+  const { brand, model, city } = req.body;
+  const year = Number(req.body.year); const seats = Number(req.body.seats);
+  if (!String(brand || '').trim() || !String(model || '').trim()) throw httpError(400, 'اكتب الماركة والموديل عشان نقترح سعر');
+  if (!Number.isInteger(year) || year < 1980 || year > new Date().getFullYear() + 1) throw httpError(400, 'سنة الصنع مش صحيحة');
+  const est = estimatePrice({ ...req.body, year, seats: Number.isFinite(seats) ? seats : 5 });
+  if (!est) throw httpError(503, 'اقتراح السعر مش متاح هلأ. اكتب سعرك يدوي.');
+  // Similar cars: same brand and model, built within 3 years; when there are none, the same brand in the same city.
+  const listed = { status: 'available', company: { $ne: req.user._id } };
+  const exact = (s) => new RegExp(`^${String(s).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  let similar = await Car.find({ ...listed, brand: exact(brand), model: exact(model), year: { $gte: year - 3, $lte: year + 3 } }).select('dailyPrice').lean();
+  let basis = 'model';
+  if (!similar.length && city) { similar = await Car.find({ ...listed, brand: exact(brand), city }).select('dailyPrice').lean(); basis = 'brand_city'; }
+  const prices = similar.map((c) => c.dailyPrice);
+  res.json({
+    price: est.price,
+    similar: prices.length ? { count: prices.length, low: Math.min(...prices), high: Math.max(...prices), basis } : null,
+  });
+}));
 
 // Company's own cars
 router.get('/mine', auth, requireRole('company'), wrap(async (req, res) => {

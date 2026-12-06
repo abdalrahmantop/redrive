@@ -5,7 +5,11 @@ MERN platform that connects renters with licensed rental companies in Palestine.
 ## Structure
 - `server/` Node.js + Express + MongoDB (Mongoose), JWT, Socket.io, uploads (multer)
 - `client/` React (Vite) — Arabic RTL UI built from the Figma design
-- `ml/` price estimation model: `train_price_model.py` (scikit-learn) exports `price_model.json`, which the backend evaluates
+- `ml/` price estimation model: `train_price_model.py` (scikit-learn) exports `price_model.json`, which the backend evaluates.
+  The shipped `price_model.json` holds placeholder coefficients. To train on real data, prepare a CSV with columns
+  `brand, model, fuel, transmission, city, year, seats, daily_price` and run
+  `python ml/train_price_model.py cars.csv ml/price_model.json` (prints MSE and R²; the server picks up the new file without a restart).
+  `PRICE_MODEL_PATH` points the server at another file. If the file is missing, companies type the price by hand
 
 ## Run (development)
 ```bash
