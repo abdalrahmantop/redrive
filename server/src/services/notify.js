@@ -36,14 +36,14 @@ export async function sendSms(phone, text) {
   if (!res.ok) console.error('[sms] Twilio error', res.status, await res.text());
 }
 
-// In-app notification (saved + pushed in real time) and optional email copy.
-export async function notify(userId, { title, body, link, type = 'general', email = false }) {
+// Every notification is saved, pushed in real time, and copied by email (SR-05.7). The email goes out in the
+// background so the in-app push is never held up by the mail server; a mail failure is logged, not thrown.
+export async function notify(userId, { title, body, link, type = 'general' }) {
   const n = await Notification.create({ user: userId, title, body, link, type });
   if (io) io.to(String(userId)).emit('notification', n);
-  if (email) {
-    const user = await User.findById(userId).select('email');
-    if (user) await sendEmail(user.email, title, body || '');
-  }
+  User.findById(userId).select('email status').lean()
+    .then((user) => user && user.status !== 'deleted' && sendEmail(user.email, title, [body, link && `${config.clientUrl}${link}`].filter(Boolean).join('\n\n')))
+    .catch((e) => console.error('[email] notification copy failed:', e.message));
   return n;
 }
 

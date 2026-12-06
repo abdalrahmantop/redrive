@@ -5,7 +5,7 @@ import { useAuth, useLiveRefresh } from '../auth.jsx';
 import { Empty, Icon, Loading, PageHead, useLoad } from '../components/ui.jsx';
 import { fmtDateTime } from '../labels.js';
 
-const TYPE_ICON = { rental: 'calendar', account: 'shield', car: 'key', payment: 'card' };
+const TYPE_ICON = { rental: 'calendar', account: 'shield', car: 'key', payment: 'card', report: 'alert' };
 
 export default function Notifications() {
   const { setUnread, user } = useAuth();

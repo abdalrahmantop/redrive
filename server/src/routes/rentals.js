@@ -134,7 +134,7 @@ router.post('/', requireRole('renter'), requireVerified, wrap(refundIfRefused(as
   }
   await releaseLock(car._id, req.user._id);
   await notify(car.company._id, {
-    type: 'rental', email: true, link: '/company/requests',
+    type: 'rental', link: '/company/requests',
     title: 'طلب إيجار جديد', body: `${req.user.name} · ${car.brand} ${car.model} · ${days} أيام · رد قبل ${fmtTime(respondBy)}`,
   });
   res.status(201).json({ rental });
@@ -173,7 +173,7 @@ router.post('/:id/accept', requireRole('company'), wrap(async (req, res) => {
   const overlapping = await Rental.find({ _id: { $ne: rental._id }, car: rental.car, ...clashQuery(rental.startDate, rental.endDate), status: 'pending' });
   for (const o of overlapping) await rejectRental(o, { reason: 'السيارة انحجزت بنفس الوقت' }); // eslint-disable-line no-await-in-loop
   await notify(rental.renter, {
-    type: 'rental', email: true, link: `/rentals/${rental._id}`,
+    type: 'rental', link: `/rentals/${rental._id}`,
     title: 'الشركة وافقت على حجزك', body: `${car.brand} ${car.model} · بتقدر تلغي مجاناً لحد ${fmtTime(freeCancelUntil(rental))}.`,
   });
   res.json({ rental, autoRejected: overlapping.length });
@@ -202,7 +202,7 @@ router.post('/:id/cancel', wrap(async (req, res) => {
   await rental.save();
   await refundFull(rental._id);
   await notify(rental.renter, {
-    type: 'rental', email: true, link: `/rentals/${rental._id}`,
+    type: 'rental', link: `/rentals/${rental._id}`,
     title: 'الشركة لغت حجزك', body: `${await carLabel(rental)} · رجعلك المبلغ كامل (₪${rental.total}).`,
   });
   res.json({ rental });

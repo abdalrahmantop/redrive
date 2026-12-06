@@ -61,7 +61,7 @@ router.post('/iban-requests/:id', wrap(async (req, res) => {
   user.company.ibanRequest = undefined;
   await user.save();
   await notify(user._id, {
-    type: 'account', email: true, link: '/company/settings',
+    type: 'account', link: '/company/settings',
     title: decision === 'approve' ? 'انعتمد الـ IBAN الجديد' : 'انرفض تغيير الـ IBAN',
     body: decision === 'approve' ? `التسويات الجاية بتتحوّل على ${requested}.` : `السبب: ${reason}. الـ IBAN القديم بضل شغال.`,
   });
@@ -77,7 +77,7 @@ router.post('/verifications/:id', wrap(async (req, res) => {
   user.rejectionReason = decision === 'approve' ? undefined : reason;
   await user.save();
   await notify(user._id, {
-    type: 'account', email: true, link: '/profile',
+    type: 'account', link: '/profile',
     title: decision === 'approve' ? 'انوثّق حسابك' : 'انرفض توثيق حسابك',
     body: decision === 'approve' ? 'صار فيك تستخدم كل خدمات Redrive.' : `السبب: ${reason}. عدّل وثائقك وابعتها من جديد.`,
   });
@@ -120,7 +120,7 @@ router.post('/cars/:id', wrap(async (req, res) => {
   car.rejectionReason = decision === 'approve' ? undefined : reason;
   await car.save();
   await notify(car.company, {
-    type: 'car', email: true, link: '/company/cars',
+    type: 'car', link: '/company/cars',
     title: decision === 'approve' ? `انعتمدت ${car.brand} ${car.model}` : `انرفضت ${car.brand} ${car.model}`,
     body: decision === 'approve' ? 'السيارة صارت تظهر بالبحث.' : `السبب: ${reason}`,
   });
@@ -193,7 +193,7 @@ router.post('/users/:id/block', wrap(async (req, res) => {
         await refundFull(r._id); // eslint-disable-line no-await-in-loop
         const renterSide = String(other) === String(r.renter);
         await notify(other, { // eslint-disable-line no-await-in-loop
-          type: 'rental', email: true, link: renterSide ? `/rentals/${r._id}` : `/company/rentals/${r._id}`,
+          type: 'rental', link: renterSide ? `/rentals/${r._id}` : `/company/rentals/${r._id}`,
           title: `انلغى الحجز ${r.code}`,
           body: renterSide ? `حساب الشركة انحظر من الإدارة، فانلغى الحجز ورجعلك المبلغ كامل (₪${r.total}).` : 'حساب الزبون انحظر من الإدارة، فانلغى الحجز ورجع المبلغ كامل للزبون.',
         });
@@ -239,7 +239,7 @@ router.post('/reports/:id/resolve', wrap(async (req, res) => {
   );
   if (!report) throw httpError(409, 'البلاغ انحل قبل');
   if (!report.reviewStartedAt) { report.reviewStartedAt = report.resolvedAt; await report.save(); }
-  await notify(report.reporter, { type: 'report', email: true, link: await reportsLink(report.reporter), title: 'ردّت الإدارة على بلاغك', body: response });
+  await notify(report.reporter, { type: 'report', link: await reportsLink(report.reporter), title: 'ردّت الإدارة على بلاغك', body: response });
   res.json({ report });
 }));
 

@@ -50,7 +50,7 @@ export async function markSettlementPaid(settlement, { reference, admin, iban })
   await settlement.save();
   await Payment.updateMany({ settlement: settlement._id }, { payoutStatus: 'paid' });
   await notify(settlement.company, {
-    type: 'payment', email: true, link: '/company/finance',
+    type: 'payment', link: '/company/finance',
     title: `تحوّلت مستحقات ${settlement.period}`,
     body: `₪${settlement.amount} انحوّلوا لحسابك${iban ? ` (${iban})` : ''}. رقم المرجع: ${reference}.`,
   });
