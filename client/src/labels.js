@@ -104,3 +104,12 @@ export const dayName = (day) => DAY_NAMES[new Date(`${day}T12:00:00`).getDay()];
 export const initial = (name = '') => (name.replace(/^ال(?=\S{2})/, '')[0] || name[0] || '');
 // "15 دقيقة", "10 دقائق", "دقيقتين"
 export const minutesWord = (n) => (n === 1 ? 'دقيقة' : n === 2 ? 'دقيقتين' : n >= 3 && n <= 10 ? `${n} دقائق` : `${n} دقيقة`);
+
+// Reports (SR-30)
+export const REPORT_STATUS = {
+  pending: { label: 'بانتظار المراجعة', tone: 'amber' },
+  under_review: { label: 'قيد المراجعة', tone: 'blue' },
+  resolved: { label: 'انحلّ', tone: 'green' },
+};
+export const REPORT_TYPE = { general: 'مشكلة عامة', car: 'مشكلة بإعلان سيارة', account: 'بلاغ عن حساب' };
+export const reportTarget = (r) => (r.car ? `${r.car.brand} ${r.car.model} ${r.car.year}` : r.targetUser ? r.targetUser.name : '');

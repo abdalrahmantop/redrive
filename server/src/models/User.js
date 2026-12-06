@@ -19,6 +19,8 @@ const userSchema = new mongoose.Schema({
   // unverified: contact info not confirmed yet; pending: waiting for admin review
   status: { type: String, enum: ['unverified', 'pending', 'verified', 'rejected', 'blocked', 'deleted'], default: 'unverified' },
   emailVerified: { type: Boolean, default: false },
+  // One-time link to set a password, for accounts the admin creates (SR-27.2). Only the hash is stored.
+  passwordSetup: { tokenHash: String, expiresAt: Date },
   phoneVerified: { type: Boolean, default: false },
   documents: [documentSchema],
   rejectionReason: String,

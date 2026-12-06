@@ -160,6 +160,21 @@ router.post('/forgot-password', wrap(async (req, res) => {
   res.json({ ok: true, devCode });
 }));
 
+// Accounts created by the admin set their password through the emailed one-time link.
+router.post('/set-password', wrap(async (req, res) => {
+  const { token, password } = req.body;
+  if (!password || password.length < 8) throw httpError(400, 'كلمة المرور 8 أحرف على الأقل');
+  const tokenHash = crypto.createHash('sha256').update(String(token || '')).digest('hex');
+  const user = await User.findOne({ 'passwordSetup.tokenHash': tokenHash, 'passwordSetup.expiresAt': { $gt: new Date() }, status: { $nin: ['blocked', 'deleted'] } });
+  if (!user) throw httpError(400, 'الرابط انتهى أو انستعمل قبل. اطلب من الإدارة رابط جديد أو استعمل "نسيت كلمة المرور؟".');
+  user.passwordHash = await bcrypt.hash(password, 10);
+  user.passwordSetup = undefined; // works once
+  user.lockUntil = undefined;
+  user.failedLogins = 0;
+  await user.save();
+  res.json({ ok: true, email: user.email });
+}));
+
 router.post('/reset-password', wrap(async (req, res) => {
   const { email, code, password } = req.body;
   const user = await User.findOne({ email: String(email || '').toLowerCase() });

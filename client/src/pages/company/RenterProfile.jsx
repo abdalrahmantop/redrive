@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { PageTitle } from '../../components/Layout.jsx';
 import { ErrorBox, Icon, Loading, StatTile, StatusBadge, useLoad } from '../../components/ui.jsx';
@@ -14,6 +14,7 @@ export default function RenterProfile() {
   return (
     <div className="col" style={{ gap: 20 }}>
       <PageTitle back={['/company/requests', 'طلبات الإيجار']} kicker="ملف الزبون" title={renter.name} sub={`${CITIES[renter.city] || ''} · على Redrive من ${new Date(renter.createdAt).toLocaleDateString('ar-JO-u-nu-latn', { month: 'long', year: 'numeric' })}`}>
+        <Link className="btn ghost sm" to={`/company/reports?type=account&user=${renter._id}`}><Icon name="alert" size={16} />بلّغ عن الزبون</Link>
         <span className="avatar xl" aria-hidden="true">{initial(renter.name)}</span>
       </PageTitle>
       <div className={`alert ${verified ? 'green' : 'amber'} row`} style={{ gap: 8 }}>

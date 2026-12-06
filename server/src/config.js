@@ -35,6 +35,7 @@ export const rules = {
   checkoutLockMinutes: 30, // a car is held for one renter while they pay
   autoCompleteHours: 24, // an active rental completes on its own this long after the return time
   pickupReminderHours: 2,
+  passwordSetupHours: 48, // lifetime of the set-password link sent to accounts made by the admin
   reviewDays: 14, // both sides can review a completed rental for this many days // second reminder when the car was not picked up yet
   termsVersion: '2026-12', // bump when the rental terms text changes
 

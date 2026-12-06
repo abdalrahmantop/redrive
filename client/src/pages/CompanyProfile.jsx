@@ -1,11 +1,13 @@
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { CarCard, Empty, ErrorBox, Icon, Loading, Stars, useLoad } from '../components/ui.jsx';
 import { OpeningHours } from '../components/Hours.jsx';
 import { CITIES, fmtDate, initial } from '../labels.js';
 
 export default function CompanyProfile() {
   const { id } = useParams();
+  const { user } = useAuth();
   const { data, loading, error } = useLoad(() => api(`/cars/company/${id}`), [id]);
   if (loading) return <Loading lines={4} />;
   if (error) return <main className="container page-body"><ErrorBox error={error} /></main>;
@@ -30,6 +32,7 @@ export default function CompanyProfile() {
               </div>
               {company.company?.description && <p>{company.company.description}</p>}
               {company.company?.address && <span className="co-hero-meta"><span><Icon name="building" size={16} />{company.company.address}</span></span>}
+              {user?.role === 'renter' && <Link className="btn ghost sm" style={{ alignSelf: 'flex-start' }} to={`/reports?type=account&user=${company._id}`}><Icon name="alert" size={16} />بلّغ عن الحساب</Link>}
               <details className="co-hours">
                 <summary><Icon name="clock" size={16} />ساعات الدوام</summary>
                 <OpeningHours company={company} />

@@ -106,6 +106,7 @@ export default function CarDetails() {
                 <Icon name="heart" size={18} />{isFav ? 'بالمفضلة' : 'احفظ'}
               </button>
             )}
+            {user?.role === 'renter' && <Link className="btn ghost sm" to={`/reports?type=car&car=${car._id}`}><Icon name="alert" size={16} />بلّغ عن الإعلان</Link>}
           </div>
         </div>
       </div>

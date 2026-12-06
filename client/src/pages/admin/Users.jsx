@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, qs } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { PageTitle } from '../../components/Layout.jsx';
@@ -10,7 +11,10 @@ const FILTERS = [{ k: '', label: 'الكل' }, { k: 'renter', label: 'المست
 export default function Users() {
   const { setToast } = useAuth();
   const [filter, setFilter] = useState('');
-  const [q, setQ] = useState('');
+  const [params] = useSearchParams();
+  const [q, setQ] = useState(params.get('q') || '');
+  const [blocking, setBlocking] = useState(null);
+  const [devLink, setDevLink] = useState('');
   const [confirm, setConfirm] = useState(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -23,14 +27,23 @@ export default function Users() {
   const act = async (fn, msg) => { setError(''); try { await fn(); setToast(msg); setConfirm(null); reload(); } catch (e) { setError(e.message); setConfirm(null); } };
   const users = data?.users || [];
 
-  // The new user gets an email and sets a password with "forgot password"; renters and companies verify after that.
+  // Accounts made by the admin are verified directly; the user gets a one-time link (48h) to set the password.
   const createUser = async (e) => {
     e.preventDefault(); setAddError(''); setSaving(true);
     try {
-      await api('/admin/users', { method: 'POST', body: { name: nu.name.trim(), email: nu.email.trim(), phone: `${nu.prefix}${nu.phone.replace(/^0/, '').replace(/\s/g, '')}`, role: nu.role } });
-      setToast('انعمل الحساب، وانبعتله إيميل يعمل منه كلمة مرور');
+      const r = await api('/admin/users', { method: 'POST', body: { name: nu.name.trim(), email: nu.email.trim(), phone: `${nu.prefix}${nu.phone.replace(/^0/, '').replace(/\s/g, '')}`, role: nu.role } });
+      setToast('انعمل الحساب موثّق، وانبعتله رابط يعيّن منه كلمة المرور'); setDevLink(r.devLink || '');
       setAdding(false); setNu({ name: '', email: '', prefix: '+970', phone: '', role: 'renter' }); reload();
     } catch (err) { setAddError(err.message); } finally { setSaving(false); }
+  };
+
+  const sendLink = (u) => act(async () => { const r = await api(`/admin/users/${u._id}/password-link`, { method: 'POST' }); setDevLink(r.devLink || ''); }, `انبعت رابط كلمة مرور جديد لـ ${u.name}`);
+  const block = async () => {
+    const u = blocking; setError(''); setBlocking(null);
+    try {
+      const r = await api(`/admin/users/${u._id}/block`, { method: 'POST', body: { block: true } });
+      setToast(r.cancelled ? `انحظر الحساب، وانلغى ${r.cancelled} حجز ورجعت المبالغ` : 'انحظر الحساب'); reload();
+    } catch (e) { setError(e.message); }
   };
 
   return (
@@ -48,6 +61,7 @@ export default function Users() {
         </div>
       </div>
       <ErrorBox error={error} />
+      {devLink && <div className="dev-code" style={{ marginBottom: 12, wordBreak: 'break-all' }}><Icon name="info" size={18} />وضع التجربة: رابط كلمة المرور <a className="ltr" href={devLink}>{devLink}</a></div>}
       {loading ? <Loading /> : users.length === 0 ? <Empty icon="users" title="ما في حسابات بتطابق البحث" text="جرّب كلمة ثانية أو فلتر ثاني." /> : (
         <div className="table-wrap">
           <table className="table stack">
@@ -70,7 +84,8 @@ export default function Users() {
                       <div className="row" style={{ gap: 6 }}>
                         {u.status === 'blocked'
                           ? <button type="button" className="btn secondary sm" onClick={() => act(() => api(`/admin/users/${u._id}/block`, { method: 'POST', body: { block: false } }), 'انفك الحظر')}>فك الحظر</button>
-                          : <button type="button" className="btn secondary sm" onClick={() => act(() => api(`/admin/users/${u._id}/block`, { method: 'POST', body: { block: true } }), 'انحظر الحساب')}>احظر</button>}
+                          : <button type="button" className="btn secondary sm" onClick={() => setBlocking(u)}>احظر</button>}
+                        {u.status !== 'blocked' && <button type="button" className="btn ghost sm" onClick={() => sendLink(u)} title="رابط لمرة وحدة لتعيين كلمة المرور">رابط كلمة مرور</button>}
                         {confirm === u._id ? (
                           <><button type="button" className="btn danger sm" onClick={() => act(() => api(`/admin/users/${u._id}`, { method: 'DELETE' }), 'انحذف الحساب')}>متأكد؟ احذف</button><button type="button" className="btn ghost sm" onClick={() => setConfirm(null)}>تراجع</button></>
                         ) : <button type="button" className="btn danger outline sm" disabled={u.activeRentals > 0} title={u.activeRentals > 0 ? 'عليه حجز قيد الانتظار أو مؤكد أو جاري' : undefined} onClick={() => setConfirm(u._id)} aria-label={`احذف ${u.name}`}><Icon name="trash" size={16} /></button>}
@@ -83,7 +98,19 @@ export default function Users() {
           </table>
         </div>
       )}
-      <p className="muted small" style={{ marginTop: 12 }}>ما بتقدر تحذف حساب عليه حجز قيد الانتظار أو مؤكد أو جاري. صاحب الحساب بيوصله إيميل إذا انحظر أو انحذف.</p>
+      <p className="muted small" style={{ marginTop: 12 }}>ما بتقدر تحذف حساب عليه حجز قيد الانتظار أو مؤكد أو جاري. الحظر بيلغي حجوزات الحساب قيد الانتظار والمؤكدة ويرجّع المبالغ. صاحب الحساب بيوصله إيميل إذا انحظر أو انحذف.</p>
+      {blocking && (
+        <Modal title={`احظر ${blocking.name}؟`} onClose={() => setBlocking(null)}>
+          <div className="col" style={{ gap: 14 }}>
+            <p style={{ margin: 0 }}>ما رح يقدر يسجّل دخول.{blocking.role === 'company' ? ' سياراته بتختفي من البحث.' : ''}</p>
+            {blocking.activeRentals > 0 && <div className="alert amber">كل حجوزاته قيد الانتظار والمؤكدة بتنلغى، والمبلغ برجع كامل للمستأجر، والطرف الثاني بيوصله إشعار.</div>}
+            <div className="row">
+              <button type="button" className="btn danger" onClick={block}>احظر الحساب</button>
+              <button type="button" className="btn secondary" onClick={() => setBlocking(null)}>تراجع</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {adding && (
         <Modal title="أضف مستخدم" onClose={() => setAdding(false)}>
           <form className="col" style={{ gap: 14 }} onSubmit={createUser}>
@@ -101,7 +128,7 @@ export default function Users() {
                 <option value="renter">مستأجر</option><option value="company">شركة تأجير</option><option value="admin">أدمن</option>
               </select>
             </Field>
-            <span className="muted small">{nu.role === 'admin' ? 'حساب الأدمن بيكون موثّق مباشرة.' : 'المستأجر والشركة بيكمّلوا تأكيد الجوال والإيميل والوثائق بعد أول دخول.'} بيوصله إيميل يعمل منه كلمة مرور من «نسيت كلمة المرور؟».</span>
+            <span className="muted small">الحساب بيكون موثّق مباشرة. بيوصله إيميل فيه رابط يعيّن منه كلمة المرور، صالح 48 ساعة ولمرة وحدة.</span>
             <div className="row">
               <button type="submit" className="btn" disabled={saving}>{saving ? 'عم ننشئ الحساب…' : 'أنشئ الحساب'}</button>
               <button type="button" className="btn secondary" onClick={() => setAdding(false)}>تراجع</button>

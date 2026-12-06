@@ -8,6 +8,8 @@ import Checkout from './pages/Checkout.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
+import SetPassword from './pages/SetPassword.jsx';
+import Reports from './pages/Reports.jsx';
 import MyRentals from './pages/MyRentals.jsx';
 import RentalDetails from './pages/RentalDetails.jsx';
 import Favorites from './pages/Favorites.jsx';
@@ -29,6 +31,7 @@ import AdminVerify from './pages/admin/Verify.jsx';
 import AdminCars from './pages/admin/Cars.jsx';
 import AdminUsers from './pages/admin/Users.jsx';
 import AdminSettlements from './pages/admin/Settlements.jsx';
+import AdminReports from './pages/admin/Reports.jsx';
 
 export default function App() {
   return (
@@ -38,6 +41,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/set-password" element={<SetPassword />} />
           <Route element={<PublicLayout />}>
             <Route index element={<Home />} />
             <Route path="search" element={<Search />} />
@@ -51,6 +55,7 @@ export default function App() {
             <Route path="favorites" element={<RequireAuth roles={['renter']}><Favorites /></RequireAuth>} />
             <Route path="notifications" element={<RequireAuth><Notifications /></RequireAuth>} />
             <Route path="profile" element={<RequireAuth><Profile /></RequireAuth>} />
+            <Route path="reports" element={<RequireAuth roles={['renter']}><Reports /></RequireAuth>} />
           </Route>
           <Route path="company" element={<RequireAuth roles={['company']}><CompanyLayout /></RequireAuth>}>
             <Route index element={<CoDashboard />} />
@@ -63,6 +68,7 @@ export default function App() {
             <Route path="finance" element={<CoFinance />} />
             <Route path="renters/:id" element={<CoRenterProfile />} />
             <Route path="settings" element={<Profile />} />
+            <Route path="reports" element={<Reports />} />
           </Route>
           <Route path="admin" element={<RequireAuth roles={['admin']}><AdminLayout /></RequireAuth>}>
             <Route index element={<AdminDashboard />} />
@@ -70,6 +76,7 @@ export default function App() {
             <Route path="cars" element={<AdminCars />} />
             <Route path="users" element={<AdminUsers />} />
             <Route path="settlements" element={<AdminSettlements />} />
+            <Route path="reports" element={<AdminReports />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

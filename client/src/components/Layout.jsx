@@ -35,7 +35,7 @@ function SiteHeader() {
     { to: '/', label: 'الرئيسية', end: true },
     { to: '/search', label: 'تصفّح السيارات' },
     { to: '/assistant', label: 'المساعد الذكي' },
-    ...(user?.role === 'renter' ? [{ to: '/rentals', label: 'حجوزاتي' }] : []),
+    ...(user?.role === 'renter' ? [{ to: '/rentals', label: 'حجوزاتي' }, { to: '/reports', label: 'بلاغاتي' }] : []),
     ...(home ? [{ to: home, label: 'لوحة التحكم' }] : []),
   ];
 
@@ -220,6 +220,7 @@ export function CompanyLayout() {
     { to: '/company/requests', label: 'طلبات الإيجار', icon: 'inbox', count: data?.rentals?.length },
     { to: '/company/rentals', label: 'الحجوزات', icon: 'calendar' },
     { to: '/company/finance', label: 'التقارير المالية', icon: 'chart' },
+    { to: '/company/reports', label: 'البلاغات', icon: 'alert' },
     { to: '/company/settings', label: 'إعدادات الشركة', icon: 'settings' },
   ];
   return (
@@ -238,6 +239,7 @@ export function AdminLayout() {
     { to: '/admin/verify', label: 'توثيق الحسابات', icon: 'shield', count: data?.pendingUsers },
     { to: '/admin/cars', label: 'اعتماد السيارات', icon: 'car', count: data?.pendingCars },
     { to: '/admin/settlements', label: 'التسويات', icon: 'card', count: data?.pendingSettlements },
+    { to: '/admin/reports', label: 'البلاغات', icon: 'alert', count: data?.pendingReports },
     { to: '/admin/users', label: 'المستخدمين', icon: 'users' },
   ];
   return (

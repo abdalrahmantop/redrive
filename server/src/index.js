@@ -25,6 +25,7 @@ import companyRoutes from './routes/company.js';
 import adminRoutes from './routes/admin.js';
 import notificationRoutes from './routes/notifications.js';
 import chatRoutes from './routes/chat.js';
+import reportRoutes from './routes/reports.js';
 
 const app = express();
 app.use(cors({ origin: config.clientUrl }));
@@ -45,6 +46,7 @@ app.use('/api/company', companyRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/reports', reportRoutes);
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 // Public rental policy numbers, so the terms shown to renters always match the rules the API enforces.

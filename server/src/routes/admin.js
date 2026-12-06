@@ -7,6 +7,10 @@ import Rental from '../models/Rental.js';
 import Payment from '../models/Payment.js';
 import Review from '../models/Review.js';
 import Settlement from '../models/Settlement.js';
+import Report from '../models/Report.js';
+import { REPORT_TYPES, signReport } from './reports.js';
+import { rejectRental, refundFull } from '../services/rentalActions.js';
+import { config, rules } from '../config.js';
 import { createMonthlySettlements, markSettlementPaid } from '../services/settlements.js';
 import { auth, requireRole } from '../middleware/auth.js';
 import { wrap, httpError } from '../middleware/error.js';
@@ -18,7 +22,8 @@ router.use(auth, requireRole('admin'));
 
 router.get('/dashboard', wrap(async (req, res) => {
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-  const [pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, fee, recentReviews] = await Promise.all([
+  const [pendingReports, pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, fee, recentReviews] = await Promise.all([
+    Report.countDocuments({ status: 'pending' }),
     Settlement.countDocuments({ status: 'pending' }),
     User.countDocuments({ status: 'pending' }),
     Car.countDocuments({ status: 'pending' }),
@@ -30,7 +35,7 @@ router.get('/dashboard', wrap(async (req, res) => {
     Payment.aggregate([{ $match: { transferredAt: { $gte: monthStart } } }, { $group: { _id: null, s: { $sum: '$commission' } } }]),
     Review.find({ stars: { $lte: 2 } }).populate('author', 'name').populate('targetUser', 'name').sort('-createdAt').limit(5).lean(),
   ]);
-  res.json({ pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, monthCommission: fee[0]?.s || 0, recentReviews });
+  res.json({ pendingReports, pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, monthCommission: fee[0]?.s || 0, recentReviews });
 }));
 
 router.get('/verifications', wrap(async (req, res) => {
@@ -137,25 +142,105 @@ router.get('/users', wrap(async (req, res) => {
   res.json({ users: users.map((u) => ({ ...u, activeRentals: map[String(u._id)] || 0 })) });
 }));
 
+// One-time set-password link (48h) for an account made by the admin; a new link replaces the old one.
+async function sendPasswordSetup(user) {
+  const token = crypto.randomBytes(32).toString('hex');
+  user.passwordSetup = { tokenHash: crypto.createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + rules.passwordSetupHours * 3600000) };
+  await user.save();
+  const link = `${config.clientUrl}/set-password?token=${token}`;
+  await sendEmail(user.email, 'حسابك على Redrive', `انعملك حساب على Redrive. عيّن كلمة المرور من هالرابط (صالح ${rules.passwordSetupHours} ساعة ولمرة وحدة): ${link}`);
+  return link;
+}
+
+// Accounts created by the admin are verified directly (SR-27), with a link to set the password.
 router.post('/users', wrap(async (req, res) => {
   const { name, email, phone, role } = req.body;
   if (!['renter', 'company', 'admin'].includes(role)) throw httpError(400, 'نوع الحساب غير صحيح');
+  if (!String(name || '').trim() || !String(email || '').trim() || !String(phone || '').trim()) throw httpError(400, 'الاسم والإيميل والجوال مطلوبين');
   const user = await User.create({
-    name, email, phone, role, status: role === 'admin' ? 'verified' : 'unverified',
+    name: String(name).trim(), email: String(email).trim().toLowerCase(), phone: String(phone).trim(), role,
+    status: 'verified', emailVerified: true, phoneVerified: true,
     passwordHash: await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10),
   });
-  await sendEmail(email, 'حسابك على Redrive', 'انعملك حساب. استعمل "نسيت كلمة المرور؟" عشان تعمل كلمة مرور.');
-  res.status(201).json({ user: user.toPublic() });
+  const link = await sendPasswordSetup(user);
+  res.status(201).json({ user: user.toPublic(), ...(config.showDevCodes && { devLink: link }) });
 }));
 
+router.post('/users/:id/password-link', wrap(async (req, res) => {
+  const user = await User.findOne({ _id: req.params.id, status: { $nin: ['blocked', 'deleted'] } });
+  if (!user) throw httpError(404, 'المستخدم مش موجود');
+  const link = await sendPasswordSetup(user);
+  res.json({ ok: true, ...(config.showDevCodes && { devLink: link }) });
+}));
+
+// Blocking first cancels the account's pending and confirmed rentals with a full refund (SR-28.2);
+// a blocked company's cars disappear from search because only verified companies are listed.
 router.post('/users/:id/block', wrap(async (req, res) => {
   const user = await User.findById(req.params.id);
-  if (!user || user.role === 'admin') throw httpError(404, 'المستخدم مش موجود');
+  if (!user || user.role === 'admin' || user.status === 'deleted') throw httpError(404, 'المستخدم مش موجود');
   const block = req.body.block !== false;
-  user.status = block ? 'blocked' : (user.documents.length ? 'verified' : 'unverified');
+  let cancelled = 0;
+  if (block) {
+    const open = await Rental.find({ $or: [{ renter: user._id }, { company: user._id }], status: { $in: ['pending', 'confirmed'] } });
+    for (const r of open) {
+      const other = String(r.renter) === String(user._id) ? r.company : r.renter;
+      if (r.status === 'pending') {
+        await rejectRental(r, { reason: 'الحساب انحظر من الإدارة', by: 'system' }); // eslint-disable-line no-await-in-loop
+        if (String(other) !== String(r.renter)) await notify(other, { type: 'rental', link: `/company/rentals/${r._id}`, title: `انلغى الطلب ${r.code}`, body: 'حساب الزبون انحظر من الإدارة، والمبلغ رجعله.' }); // eslint-disable-line no-await-in-loop
+      } else {
+        Object.assign(r, { status: 'cancelled', cancelledBy: 'system', cancelledAt: new Date(), rejectionReason: 'الحساب انحظر من الإدارة' });
+        await r.save(); // eslint-disable-line no-await-in-loop
+        await refundFull(r._id); // eslint-disable-line no-await-in-loop
+        const renterSide = String(other) === String(r.renter);
+        await notify(other, { // eslint-disable-line no-await-in-loop
+          type: 'rental', email: true, link: renterSide ? `/rentals/${r._id}` : `/company/rentals/${r._id}`,
+          title: `انلغى الحجز ${r.code}`,
+          body: renterSide ? `حساب الشركة انحظر من الإدارة، فانلغى الحجز ورجعلك المبلغ كامل (₪${r.total}).` : 'حساب الزبون انحظر من الإدارة، فانلغى الحجز ورجع المبلغ كامل للزبون.',
+        });
+      }
+      cancelled += 1;
+    }
+  }
+  user.status = block ? 'blocked' : (user.documents.length || user.emailVerified ? 'verified' : 'unverified');
   await user.save();
   await sendEmail(user.email, block ? 'انحظر حسابك على Redrive' : 'انفك الحظر عن حسابك', block ? 'حسابك انحظر بسبب مخالفة شروط المنصة.' : 'صار فيك تسجّل دخول.');
-  res.json({ user: user.toPublic() });
+  res.json({ user: user.toPublic(), cancelled });
+}));
+
+// Reports page of the reporter (renters and companies have their own).
+const reportsLink = async (userId) => ((await User.findById(userId).select('role').lean())?.role === 'company' ? '/company/reports' : '/reports');
+
+// ---- Reports (SR-30): pending -> under review -> resolved with a response to the reporter ----
+router.get('/reports', wrap(async (req, res) => {
+  const status = ['pending', 'under_review', 'resolved'].includes(req.query.status) ? req.query.status : 'pending';
+  const [reports, counts] = await Promise.all([
+    Report.find({ status }).populate('reporter', 'name email role').populate('car', 'brand model year company status')
+      .populate('targetUser', 'name email role status').populate('handledBy', 'name').sort(status === 'resolved' ? '-resolvedAt' : 'createdAt').limit(200).lean(),
+    Report.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
+  ]);
+  res.json({ reports: reports.map(signReport), counts: Object.fromEntries(counts.map((c) => [c._id, c.n])), types: REPORT_TYPES });
+}));
+
+router.post('/reports/:id/review', wrap(async (req, res) => {
+  const report = await Report.findOneAndUpdate({ _id: req.params.id, status: 'pending' }, { status: 'under_review', handledBy: req.user._id, reviewStartedAt: new Date() }, { returnDocument: 'after' });
+  if (!report) throw httpError(409, 'البلاغ مش بانتظار المراجعة');
+  await notify(report.reporter, { type: 'report', link: await reportsLink(report.reporter), title: 'بلاغك قيد المراجعة', body: 'الإدارة بلّشت تراجع بلاغك.' });
+  res.json({ report });
+}));
+
+router.post('/reports/:id/resolve', wrap(async (req, res) => {
+  const response = String(req.body?.response || '').trim();
+  if (!response) throw httpError(400, 'اكتب رد الإدارة');
+  if (response.length > 2000) throw httpError(400, 'الرد طويل');
+  const report = await Report.findOneAndUpdate(
+    { _id: req.params.id, status: { $in: ['pending', 'under_review'] } },
+    { status: 'resolved', response, handledBy: req.user._id, resolvedAt: new Date() },
+    { returnDocument: 'after' },
+  );
+  if (!report) throw httpError(409, 'البلاغ انحل قبل');
+  if (!report.reviewStartedAt) { report.reviewStartedAt = report.resolvedAt; await report.save(); }
+  await notify(report.reporter, { type: 'report', email: true, link: await reportsLink(report.reporter), title: 'ردّت الإدارة على بلاغك', body: response });
+  res.json({ report });
 }));
 
 router.delete('/users/:id', wrap(async (req, res) => {

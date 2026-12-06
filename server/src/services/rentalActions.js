@@ -20,7 +20,7 @@ export async function rejectRental(rental, { reason, by = 'company' } = {}) {
   await notify(rental.renter, {
     type: 'rental', email: true, link: `/rentals/${rental._id}`,
     title: by === 'system' ? 'انرفض طلبك تلقائياً' : 'الشركة رفضت طلب الحجز',
-    body: `${carName(car)} · ${by === 'system' ? `الشركة ما ردّت خلال ${rules.responseHours} ساعات دوام.` : (reason || '')} رجعلك المبلغ كامل (₪${rental.total}).`,
+    body: `${carName(car)} · ${by === 'system' && !reason ? `الشركة ما ردّت خلال ${rules.responseHours} ساعات دوام.` : (reason || '')} رجعلك المبلغ كامل (₪${rental.total}).`,
   });
 }
 

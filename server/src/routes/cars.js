@@ -129,7 +129,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
   const car = await Car.findById(req.params.id).populate('company', companyFields).lean();
   const isOwner = req.user && String(car?.company?._id) === String(req.user._id);
   const isAdmin = req.user?.role === 'admin';
-  if (!car || (car.status !== 'available' && !isOwner && !isAdmin)) throw httpError(404, 'السيارة مش موجودة');
+  if (!car || ((car.status !== 'available' || car.company?.status !== 'verified') && !isOwner && !isAdmin)) throw httpError(404, 'السيارة مش موجودة');
   const [bookings, reviews, companyTrips] = await Promise.all([
     Rental.find({ car: car._id, status: { $in: [...BLOCKING_STATUSES, ...(isOwner ? ['pending'] : [])] } })
       .select('startDate endDate status code renter').populate(isOwner ? [{ path: 'renter', select: 'name' }] : []).lean(),
