@@ -4,7 +4,9 @@ import crypto from 'node:crypto';
 import User from '../models/User.js';
 import VerificationCode from '../models/VerificationCode.js';
 import { auth, signToken } from '../middleware/auth.js';
-import { upload, fileUrl } from '../middleware/upload.js';
+import { upload, uploadPrivate, fileUrl } from '../middleware/upload.js';
+import { privateRef } from '../services/files.js';
+import { ibanError, normalizeIban } from '../services/iban.js';
 import { wrap, httpError } from '../middleware/error.js';
 import { sendEmail, sendSms, notifyAdmins } from '../services/notify.js';
 import { config, rules } from '../config.js';
@@ -14,25 +16,46 @@ const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+97[02]5\d{8}$/;
 
-async function issueCode(user, channel) {
+const HOUR = 3600000;
+const codeMinutes = (channel) => (channel === 'reset' ? rules.resetMinutes : rules.otpMinutes);
+
+// Sends a new code on a channel. Resends wait resendCooldownSeconds and stop after maxCodesPerHour
+// (SMS credit and brute force); `limit: false` is for the first code of a step, sent by the system.
+async function issueCode(user, channel, { limit = true } = {}) {
+  const now = Date.now();
+  const vc = await VerificationCode.findOne({ user: user._id, channel });
+  const recent = (vc?.sends || []).filter((t) => now - t < HOUR);
+  if (limit && recent.length) {
+    const wait = Math.ceil((recent[recent.length - 1].getTime() + rules.resendCooldownSeconds * 1000 - now) / 1000);
+    if (wait > 0) throw httpError(429, `استنى ${wait} ثانية قبل ما تطلب كود جديد`);
+    if (recent.length >= rules.maxCodesPerHour) throw httpError(429, 'طلبت أكواد كثير. جرّب كمان ساعة');
+  }
   const code = String(crypto.randomInt(100000, 1000000));
-  await VerificationCode.deleteMany({ user: user._id, channel });
-  await VerificationCode.create({
-    user: user._id, channel,
-    codeHash: await bcrypt.hash(code, 8),
-    expiresAt: new Date(Date.now() + rules.codeMinutes * 60000),
-  });
-  if (channel === 'phone') await sendSms(user.phone, `كود التحقق من Redrive: ${code}`);
-  else await sendEmail(user.email, 'كود التحقق من Redrive', `الكود: ${code} (صالح ${rules.codeMinutes} دقيقة)`);
+  const minutes = codeMinutes(channel);
+  await VerificationCode.findOneAndUpdate(
+    { user: user._id, channel },
+    {
+      codeHash: await bcrypt.hash(code, 8),
+      expiresAt: new Date(now + minutes * 60000),
+      sends: [...recent, new Date(now)],
+      purgeAt: new Date(now + HOUR),
+    },
+    { upsert: true },
+  );
+  if (channel === 'phone') await sendSms(user.phone, `كود التحقق من Redrive: ${code} (صالح ${minutes} دقايق)`);
+  else await sendEmail(user.email, 'كود التحقق من Redrive', `الكود: ${code} (صالح ${minutes} دقيقة)`);
   return config.showDevCodes ? code : undefined;
 }
 
+// A code works once: it is cleared on success, and the send history stays for the hourly limit.
 async function checkCode(user, channel, code) {
   const vc = await VerificationCode.findOne({ user: user._id, channel });
-  if (!vc || vc.expiresAt < new Date() || !(await bcrypt.compare(String(code || ''), vc.codeHash))) {
+  if (!vc?.codeHash || vc.expiresAt < new Date() || !(await bcrypt.compare(String(code || ''), vc.codeHash))) {
     throw httpError(400, 'الكود غلط أو انتهت صلاحيته');
   }
-  await vc.deleteOne();
+  vc.codeHash = undefined;
+  vc.expiresAt = undefined;
+  await vc.save();
 }
 
 router.post('/register', wrap(async (req, res) => {
@@ -45,7 +68,7 @@ router.post('/register', wrap(async (req, res) => {
     role, name, email, phone, city, dateOfBirth, gender,
     passwordHash: await bcrypt.hash(password, 10),
   });
-  const devCode = await issueCode(user, 'phone');
+  const devCode = await issueCode(user, 'phone', { limit: false });
   res.status(201).json({ token: signToken(user), user: user.toPublic(), devCode });
 }));
 
@@ -53,7 +76,7 @@ router.post('/verify-phone', auth, wrap(async (req, res) => {
   await checkCode(req.user, 'phone', req.body.code);
   req.user.phoneVerified = true;
   await req.user.save();
-  const devCode = await issueCode(req.user, 'email');
+  const devCode = await issueCode(req.user, 'email', { limit: false });
   res.json({ user: req.user.toPublic(), devCode });
 }));
 
@@ -69,8 +92,9 @@ router.post('/resend-code', auth, wrap(async (req, res) => {
   res.json({ devCode: await issueCode(req.user, channel) });
 }));
 
-// Documents: renter → nationalId + drivingLicense; company → commercialRegister + companyLicense
-router.post('/documents', auth, upload.fields([
+// Documents: renter → nationalId + drivingLicense; company → commercialRegister + companyLicense,
+// plus the company's address, working hours and days off, and IBAN (SR-01.4 to SR-01.6).
+router.post('/documents', auth, uploadPrivate.fields([
   { name: 'nationalId' }, { name: 'drivingLicense' }, { name: 'commercialRegister' }, { name: 'companyLicense' },
 ]), wrap(async (req, res) => {
   const u = req.user;
@@ -78,12 +102,19 @@ router.post('/documents', auth, upload.fields([
   const required = u.role === 'company' ? ['commercialRegister', 'companyLicense'] : ['nationalId', 'drivingLicense'];
   const files = req.files || {};
   if (required.some((k) => !files[k]?.[0])) throw httpError(400, 'ارفع كل الوثائق المطلوبة');
-  u.documents = required.map((k) => ({ type: k, url: fileUrl(files[k][0]) }));
   if (u.role === 'company') {
-    const { address, companyPhone, description, lat, lng } = req.body;
-    if (!address) throw httpError(400, 'عنوان الشركة مطلوب');
-    u.company = { address, phone: companyPhone, description, location: { lat: Number(lat) || undefined, lng: Number(lng) || undefined } };
+    const { address, companyPhone, description, lat, lng, iban, hours } = req.body;
+    if (!address?.trim()) throw httpError(400, 'عنوان الشركة مطلوب');
+    const bad = ibanError(iban);
+    if (bad) throw httpError(400, bad);
+    let parsedHours;
+    try { parsedHours = parseHours(JSON.parse(hours || 'null')); } catch (err) { throw httpError(400, err instanceof SyntaxError ? 'حدد ساعات الدوام' : err.message); }
+    u.company = {
+      address: address.trim(), phone: companyPhone, description, hours: parsedHours, iban: normalizeIban(iban),
+      location: { lat: Number(lat) || undefined, lng: Number(lng) || undefined },
+    };
   }
+  u.documents = required.map((k) => ({ type: k, url: privateRef(files[k][0]) }));
   u.status = 'pending';
   u.rejectionReason = undefined;
   await u.save();
@@ -92,7 +123,7 @@ router.post('/documents', auth, upload.fields([
 }));
 
 router.post('/login', wrap(async (req, res) => {
-  const { identifier, password, remember } = req.body;
+  const { identifier, password } = req.body;
   const user = await User.findOne(identifier?.includes('@') ? { email: identifier.toLowerCase() } : { phone: identifier });
   if (user?.lockUntil && user.lockUntil > new Date()) {
     throw httpError(423, `الدخول موقوف مؤقتاً. جرّب بعد ${Math.ceil((user.lockUntil - Date.now()) / 60000)} دقيقة`);
@@ -116,13 +147,16 @@ router.post('/login', wrap(async (req, res) => {
   user.failedLogins = 0;
   user.lockUntil = undefined;
   await user.save();
-  res.json({ token: signToken(user, remember), user: user.toPublic() });
+  res.json({ token: signToken(user), user: user.toPublic() });
 }));
 
 router.post('/forgot-password', wrap(async (req, res) => {
-  const user = await User.findOne({ email: String(req.body.email || '').toLowerCase() });
-  // Same answer whether the email exists or not
-  const devCode = user ? await issueCode(user, 'reset') : undefined;
+  const user = await User.findOne({ email: String(req.body.email || '').toLowerCase(), status: { $ne: 'deleted' } });
+  // Same answer whether the email exists or not, and when the hourly limit is reached
+  let devCode;
+  if (user) {
+    try { devCode = await issueCode(user, 'reset'); } catch (err) { if (err.status !== 429) throw err; }
+  }
   res.json({ ok: true, devCode });
 }));
 
@@ -142,7 +176,8 @@ router.post('/reset-password', wrap(async (req, res) => {
 router.get('/me', auth, (req, res) => res.json({ user: req.user.toPublic() }));
 
 router.patch('/me', auth, wrap(async (req, res) => {
-  const { name, city, description, companyPhone, hours, address, lat, lng } = req.body;
+  let ibanRequested = false;
+  const { name, city, description, companyPhone, hours, address, lat, lng, iban } = req.body;
   if (name) req.user.name = name;
   if (city !== undefined) req.user.city = city;
   if (req.user.role === 'company') {
@@ -169,7 +204,26 @@ router.patch('/me', auth, wrap(async (req, res) => {
     if (hours !== undefined) {
       try { req.user.company.hours = parseHours(hours); } catch (err) { throw httpError(400, err.message); }
     }
+    // A new IBAN only takes effect after an admin approves it; the current one stays until then.
+    if (iban !== undefined && normalizeIban(iban) !== (req.user.company.iban || '')
+      && normalizeIban(iban) !== req.user.company.ibanRequest?.value) {
+      const bad = ibanError(iban);
+      if (bad) throw httpError(400, bad);
+      req.user.company.ibanRequest = { value: normalizeIban(iban), requestedAt: new Date() };
+      ibanRequested = true;
+    }
   }
+  await req.user.save();
+  if (ibanRequested) {
+    await notifyAdmins({ type: 'account', title: 'طلب تغيير IBAN', body: req.user.name, link: '/admin/verify' });
+  }
+  res.json({ user: req.user.toPublic(), ibanRequested });
+}));
+
+// Profile picture (SR-04.2): an image, public like car photos.
+router.post('/me/photo', auth, upload.single('photo'), wrap(async (req, res) => {
+  if (!req.file || !req.file.mimetype.startsWith('image/')) throw httpError(400, 'اختار صورة JPG أو PNG أو WEBP لحد 5MB');
+  req.user.profileImage = fileUrl(req.file);
   await req.user.save();
   res.json({ user: req.user.toPublic() });
 }));

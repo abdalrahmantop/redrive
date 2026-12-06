@@ -988,3 +988,9 @@ a.list-row:hover b { color: var(--navy-2); }
 .site-header .btn.sm { background: #0B1530; color: #fff; box-shadow: 0 8px 18px -10px rgba(11, 21, 48, .7); opacity: 1; }
 .site-header .btn.sm:hover { background: #15244D; color: #fff; }
 .site-header .btn span { color: inherit; }
+
+/* Profile pictures */
+img.avatar { object-fit: cover; padding: 0; }
+.avatar-link { display: inline-flex; border-radius: 50%; }
+.photo-edit { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; }
+.photo-edit input { position: absolute; width: 1px; height: 1px; opacity: 0; }

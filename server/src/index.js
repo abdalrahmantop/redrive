@@ -8,10 +8,12 @@ import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 import { config, rules } from './config.js';
 import Payment from './models/Payment.js';
+import VerificationCode from './models/VerificationCode.js';
 import { connectDb } from './services/db.js';
 import { setIo } from './services/notify.js';
 import { expirePendingRentals } from './services/rentalActions.js';
 import { uploadDir } from './middleware/upload.js';
+import { verifiedFilePath } from './services/files.js';
 import { errorHandler } from './middleware/error.js';
 import authRoutes from './routes/auth.js';
 import carRoutes from './routes/cars.js';
@@ -25,6 +27,13 @@ const app = express();
 app.use(cors({ origin: config.clientUrl }));
 app.use(express.json({ limit: '1mb' }));
 app.use('/uploads', express.static(uploadDir));
+// Private documents: only through a signed, expiring link handed to the owner or the admin.
+app.get('/api/files/:name', (req, res) => {
+  const file = verifiedFilePath(req.params.name, req.query.exp, req.query.sig);
+  if (!file) return res.status(403).json({ message: 'الرابط انتهى أو مش صحيح' });
+  res.set('Cache-Control', 'private, no-store');
+  return res.sendFile(file, (err) => { if (err && !res.headersSent) res.status(404).json({ message: 'الملف مش موجود' }); });
+});
 
 app.use('/api/auth', authRoutes);
 app.use('/api/cars', carRoutes);
@@ -39,9 +48,12 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/policies', (req, res) => {
   const {
     responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours,
-    lateGraceHours, extensionMinHoursBefore, termsVersion, codeMinutes,
+    lateGraceHours, extensionMinHoursBefore, termsVersion, otpMinutes, resetMinutes, resendCooldownSeconds,
   } = rules;
-  res.json({ responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours, lateGraceHours, extensionMinHoursBefore, termsVersion, codeMinutes });
+  res.json({
+    responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours, lateGraceHours, extensionMinHoursBefore, termsVersion,
+    otpMinutes, resetMinutes, resendCooldownSeconds,
+  });
 });
 
 // Production (e.g. the Render demo): serve the built React client from the same origin,
@@ -72,6 +84,8 @@ const inMemory = await connectDb();
 // Payments used to be unique per rental; extensions and late fees add more per rental,
 // so drop the old unique index on existing databases (Atlas) and create the new ones.
 await Payment.syncIndexes().catch((err) => console.error('[db] payment indexes:', err.message));
+// Codes moved from one TTL on expiresAt to a purge time that keeps the hourly send history.
+await VerificationCode.syncIndexes().catch((err) => console.error('[db] code indexes:', err.message));
 if (inMemory) {
   const { seed } = await import('./seed.js');
   await seed();

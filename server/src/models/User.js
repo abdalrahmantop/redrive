@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { signedFileUrl } from '../services/files.js';
 
 const documentSchema = new mongoose.Schema({
   type: { type: String, required: true }, // nationalId, drivingLicense, commercialRegister, companyLicense
@@ -14,6 +15,7 @@ const userSchema = new mongoose.Schema({
   city: String,
   dateOfBirth: Date,
   gender: { type: String, enum: ['male', 'female'] },
+  profileImage: String,
   // unverified: contact info not confirmed yet; pending: waiting for admin review
   status: { type: String, enum: ['unverified', 'pending', 'verified', 'rejected', 'blocked', 'deleted'], default: 'unverified' },
   emailVerified: { type: Boolean, default: false },
@@ -29,6 +31,9 @@ const userSchema = new mongoose.Schema({
     location: { lat: Number, lng: Number },
     // Weekly opening hours of the branch (day 0 = Sunday); pick-up and return must fall inside them.
     hours: [{ day: Number, open: String, close: String, closed: Boolean, _id: false }],
+    // Bank account for settlements. A change after registration waits for an admin in ibanRequest.
+    iban: String,
+    ibanRequest: { value: String, requestedAt: Date, rejectionReason: String },
   },
   favorites: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Car' }],
   ratingAvg: { type: Number, default: 0 },
@@ -40,6 +45,7 @@ userSchema.methods.toPublic = function toPublic() {
   delete o.passwordHash;
   delete o.failedLogins;
   delete o.lockUntil;
+  if (o.documents) o.documents = o.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) }));
   return o;
 };
 

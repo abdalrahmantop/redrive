@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
-import { config } from '../config.js';
+import { config, rules } from '../config.js';
 
-export function signToken(user, remember = true) {
-  return jwt.sign({ id: user._id, role: user.role }, config.jwtSecret, { expiresIn: remember ? '30d' : '1d' });
+export function signToken(user) {
+  return jwt.sign({ id: user._id, role: user.role }, config.jwtSecret, { expiresIn: `${rules.sessionHours}h` });
 }
 
 export async function auth(req, res, next) {

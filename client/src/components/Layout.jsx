@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useLiveRefresh } from '../auth.jsx';
-import { Icon, Logo, Loading, useLoad } from './ui.jsx';
+import { Avatar, Icon, Logo, Loading, useLoad } from './ui.jsx';
 import { api } from '../api.js';
-import { initial } from '../labels.js';
 
 // Re-mounts on every route change so each page plays the enter animation,
 // and opens the new page at the top (unless the link points at an anchor like #how).
@@ -55,7 +54,7 @@ function SiteHeader() {
           )}
           {user && (
             <>
-              <Link to="/profile" className="avatar" aria-label="حسابي">{initial(user.name)}</Link>
+              <Link to="/profile" className="avatar-link" aria-label="حسابي"><Avatar user={user} /></Link>
               <Link to="/notifications" className="nav-link icon" aria-label={unread > 0 ? `الإشعارات، ${unread} جداد` : 'الإشعارات'}>
                 <Icon name="bell" size={22} />{unread > 0 && <span className="dot" aria-hidden="true">{unread}</span>}
               </Link>
@@ -161,7 +160,7 @@ function Side({ links, subtitle, home }) {
       </div>
       <div className="side-body" id="side-body">
         <div className="who">
-          <span className="avatar" aria-hidden="true">{initial(user.name)}</span>
+          <Avatar user={user} />
           <div className="grow" style={{ minWidth: 0 }}><b>{user.name}</b><small>{subtitle}</small></div>
         </div>
         <nav className="side-nav col" style={{ gap: 2 }} aria-label="أقسام لوحة التحكم">

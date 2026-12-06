@@ -7,7 +7,8 @@ import AuthShell from '../components/AuthShell.jsx';
 import LocationField, { locationError } from '../components/LocationField.jsx';
 import { homeFor } from './Login.jsx';
 import { usePolicies } from '../components/Policies.jsx';
-import { CITIES, DOC_LABEL, minutesWord } from '../labels.js';
+import { CITIES, DEFAULT_HOURS, DOC_LABEL, minutesWord } from '../labels.js';
+import { HoursEditor } from '../components/Hours.jsx';
 
 const DOCS = { renter: ['nationalId', 'drivingLicense'], company: ['commercialRegister', 'companyLicense'] };
 const STEPS = ['info', 'phone', 'email', 'docs', 'done'];
@@ -24,11 +25,12 @@ export default function Register() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user, login, setUser } = useAuth();
-  const { codeMinutes } = usePolicies();
+  const { otpMinutes, resendCooldownSeconds } = usePolicies();
   const [step, setStep] = useState('info');
   const [role, setRole] = useState(params.get('role') === 'company' ? 'company' : 'renter');
   const [f, setF] = useState({ name: '', email: '', prefix: '+970', phone: '', password: '', password2: '', city: 'ramallah', dateOfBirth: '', gender: '' });
-  const [company, setCompany] = useState({ address: '', companyPhone: '', description: '' });
+  const [company, setCompany] = useState({ address: '', companyPhone: '', description: '', iban: '' });
+  const [hours, setHours] = useState(DEFAULT_HOURS);
   const [companyLoc, setCompanyLoc] = useState({ lat: '', lng: '' });
   const [cooldown, setCooldown] = useState(0);
   const [files, setFiles] = useState({});
@@ -48,7 +50,7 @@ export default function Register() {
     else setStep('done');
   }, [user?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // "Send a new code" waits 30 seconds between sends.
+  // "Send a new code" waits as long as the API does between sends.
   useEffect(() => {
     if (cooldown <= 0) return undefined;
     const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
@@ -63,20 +65,19 @@ export default function Register() {
 
   const submitInfo = run(async () => {
     if (f.password !== f.password2) throw new Error('كلمتين المرور مش متطابقات');
-    if (role === 'renter' && f.dateOfBirth && (Date.now() - new Date(f.dateOfBirth)) / (365.25 * 864e5) < 18) throw new Error('لازم يكون عمرك 18 سنة أو أكثر');
     const r = await api('/auth/register', {
       method: 'POST',
       body: { role, name: f.name, email: f.email, phone: `${f.prefix}${f.phone.replace(/^0/, '').replace(/\s/g, '')}`, password: f.password, city: f.city, dateOfBirth: f.dateOfBirth || undefined, gender: f.gender || undefined },
     });
-    login(r.token, r.user); setDevCode(r.devCode || ''); setCode(''); setStep('phone'); setCooldown(30);
+    login(r.token, r.user); setDevCode(r.devCode || ''); setCode(''); setStep('phone'); setCooldown(resendCooldownSeconds);
   });
-  const verifyPhone = run(async () => { const r = await api('/auth/verify-phone', { method: 'POST', body: { code } }); setUser(r.user); setDevCode(r.devCode || ''); setCode(''); setStep('email'); setCooldown(30); });
+  const verifyPhone = run(async () => { const r = await api('/auth/verify-phone', { method: 'POST', body: { code } }); setUser(r.user); setDevCode(r.devCode || ''); setCode(''); setStep('email'); setCooldown(resendCooldownSeconds); });
   const verifyEmail = run(async () => { const r = await api('/auth/verify-email', { method: 'POST', body: { code } }); setUser(r.user); setCode(''); setStep('docs'); });
   const resend = (channel) => run(async () => {
     const r = await api('/auth/resend-code', { method: 'POST', body: { channel } });
     setDevCode(r.devCode || '');
     setNotice(channel === 'phone' ? 'بعتنالك كود جديد على جوالك.' : 'بعتنالك كود جديد على إيميلك.');
-    setCooldown(30);
+    setCooldown(resendCooldownSeconds);
   })();
   const submitDocs = run(async () => {
     const fd = new FormData();
@@ -86,6 +87,7 @@ export default function Register() {
       Object.entries(company).forEach(([k, v]) => fd.append(k, v));
       fd.append('lat', companyLoc.lat);
       fd.append('lng', companyLoc.lng);
+      fd.append('hours', JSON.stringify(hours));
     }
     const r = await api('/auth/documents', { method: 'POST', form: fd });
     setUser(r.user); setStep('done');
@@ -163,7 +165,7 @@ export default function Register() {
 
       {(step === 'phone' || step === 'email') && (
         <form className="col" style={{ gap: 16 }} onSubmit={step === 'phone' ? verifyPhone : verifyEmail}>
-          <p className="muted">الكود انبعت على <b className="ltr" style={{ color: 'var(--ink)' }}>{step === 'phone' ? user?.phone : user?.email}</b>، وصالح لمدة {minutesWord(codeMinutes)}.</p>
+          <p className="muted">الكود انبعت على <b className="ltr" style={{ color: 'var(--ink)' }}>{step === 'phone' ? user?.phone : user?.email}</b>، وصالح لمدة {minutesWord(otpMinutes)}.</p>
           <Field label="كود التحقق"><input className="input ltr otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>
           <button type="submit" className="btn lg block" disabled={busy || code.length !== 6}>{busy ? 'عم نتأكد…' : 'تأكيد'}</button>
           <button type="button" className="btn ghost" disabled={busy || cooldown > 0} onClick={() => resend(step)}>{cooldown > 0 ? `ابعت كود جديد بعد ${cooldown} ثانية` : 'ما وصلني، ابعت كود جديد'}</button>
@@ -189,6 +191,14 @@ export default function Register() {
               <LocationField label="موقع الفرع على الخريطة (اختياري)" hint="بيخلي سياراتك تظهر بالبحث على الخريطة. بتقدر تعدّله بعدين من الإعدادات." value={companyLoc} onChange={setCompanyLoc} />
               <Field label="هاتف الشركة"><input className="input ltr" inputMode="tel" value={company.companyPhone} onChange={(e) => setCompany({ ...company, companyPhone: e.target.value })} /></Field>
               <Field label="نبذة عن الشركة"><textarea className="input" value={company.description} onChange={(e) => setCompany({ ...company, description: e.target.value })} /></Field>
+              <div className="field">
+                <span className="bold">ساعات الدوام وأيام العطلة</span>
+                <span className="hint">الزبون بيقدر يختار وقت الاستلام والتسليم بس ضمن هالساعات. بتقدر تعدّلها بعدين من الإعدادات.</span>
+                <HoursEditor value={hours} onChange={setHours} />
+              </div>
+              <Field label="رقم الحساب البنكي (IBAN)" hint="لتحويل أرباحك. 29 خانة، بيبلّش بـ PS. تغييره بعدين بيحتاج موافقة الإدارة.">
+                <input className="input ltr" required autoComplete="off" placeholder="PS92 PALS 0000 0000 0400 1234 5670 2" value={company.iban} onChange={(e) => setCompany({ ...company, iban: e.target.value })} />
+              </Field>
             </>
           )}
           <button type="submit" className="btn lg block" disabled={busy}>{busy ? 'عم نرفع الوثائق…' : 'أرسل للمراجعة'}</button>

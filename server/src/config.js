@@ -35,5 +35,9 @@ export const rules = {
 
   maxFailedLogins: 5,
   lockMinutes: 15,
-  codeMinutes: 15,
+  otpMinutes: 5, // phone and email verification codes
+  resetMinutes: 15, // password reset codes
+  resendCooldownSeconds: 60, // wait between two codes on the same channel
+  maxCodesPerHour: 5, // codes sent per channel per hour
+  sessionHours: 24, // JWT lifetime
 };

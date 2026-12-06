@@ -20,7 +20,6 @@ export default function Login() {
   const [prefix, setPrefix] = useState('+970');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -29,7 +28,7 @@ export default function Login() {
     setBusy(true); setError('');
     try {
       const id = mode === 'email' ? identifier.trim() : `${prefix}${identifier.replace(/^0/, '').replace(/\s/g, '')}`;
-      const { token, user } = await api('/auth/login', { method: 'POST', body: { identifier: id, password, remember } });
+      const { token, user } = await api('/auth/login', { method: 'POST', body: { identifier: id, password } });
       login(token, user);
       if (user.status === 'unverified') return navigate('/register?resume=1');
       navigate(params.get('next') || homeFor(user));
@@ -78,11 +77,6 @@ export default function Login() {
             </button>
           </div>
         </div>
-
-        <label className="check">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          <span>تذكّرني على هاد الجهاز</span>
-        </label>
 
         <button type="submit" className="btn lg block" disabled={busy}>{busy ? 'عم نسجّل دخولك…' : 'تسجيل الدخول'}</button>
       </form>

@@ -9,6 +9,7 @@ import Review from '../models/Review.js';
 import { auth, requireRole } from '../middleware/auth.js';
 import { wrap, httpError } from '../middleware/error.js';
 import { notify, sendEmail } from '../services/notify.js';
+import { signedFileUrl } from '../services/files.js';
 
 const router = Router();
 router.use(auth, requireRole('admin'));
@@ -31,7 +32,32 @@ router.get('/dashboard', wrap(async (req, res) => {
 
 router.get('/verifications', wrap(async (req, res) => {
   const users = await User.find({ status: 'pending' }).select('-passwordHash').sort('updatedAt').lean();
+  users.forEach((u) => { u.documents = u.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) })); });
   res.json({ users });
+}));
+
+// IBAN changes requested by verified companies; settlements keep using the old IBAN until one is approved.
+router.get('/iban-requests', wrap(async (req, res) => {
+  const users = await User.find({ role: 'company', 'company.ibanRequest.value': { $exists: true, $ne: null } })
+    .select('name email phone company.iban company.ibanRequest').sort('company.ibanRequest.requestedAt').lean();
+  res.json({ users });
+}));
+
+router.post('/iban-requests/:id', wrap(async (req, res) => {
+  const { decision, reason } = req.body;
+  const user = await User.findOne({ _id: req.params.id, role: 'company', 'company.ibanRequest.value': { $exists: true, $ne: null } });
+  if (!user) throw httpError(404, 'الطلب مش موجود');
+  if (decision === 'reject' && !reason?.trim()) throw httpError(400, 'سبب الرفض مطلوب');
+  const requested = user.company.ibanRequest.value;
+  if (decision === 'approve') user.company.iban = requested;
+  user.company.ibanRequest = undefined;
+  await user.save();
+  await notify(user._id, {
+    type: 'account', email: true, link: '/company/settings',
+    title: decision === 'approve' ? 'انعتمد الـ IBAN الجديد' : 'انرفض تغيير الـ IBAN',
+    body: decision === 'approve' ? `التسويات الجاية بتتحوّل على ${requested}.` : `السبب: ${reason}. الـ IBAN القديم بضل شغال.`,
+  });
+  res.json({ user: user.toPublic() });
 }));
 
 router.post('/verifications/:id', wrap(async (req, res) => {

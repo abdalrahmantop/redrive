@@ -1,12 +1,17 @@
 import mongoose from 'mongoose';
 
+// One live code per user and channel. `sends` keeps the times codes were sent in the last hour,
+// so resends can be limited; the record is purged an hour after the last send.
 const verificationCodeSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   channel: { type: String, enum: ['phone', 'email', 'reset'], required: true },
-  codeHash: { type: String, required: true },
-  expiresAt: { type: Date, required: true },
+  codeHash: String,
+  expiresAt: Date,
+  sends: [Date],
+  purgeAt: { type: Date, required: true },
 });
 
-verificationCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+verificationCodeSchema.index({ user: 1, channel: 1 }, { unique: true });
+verificationCodeSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.model('VerificationCode', verificationCodeSchema);

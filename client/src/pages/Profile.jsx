@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ErrorBox, Field, Icon, StatusBadge } from '../components/ui.jsx';
-import { CITIES, ROLE, USER_STATUS, companyHours, initial } from '../labels.js';
+import { Avatar, ErrorBox, Field, Icon, StatusBadge } from '../components/ui.jsx';
+import { CITIES, ROLE, USER_STATUS, companyHours, fmtDate } from '../labels.js';
 import { HoursEditor } from '../components/Hours.jsx';
 import LocationField, { locationError } from '../components/LocationField.jsx';
 
@@ -16,12 +16,30 @@ export default function Profile() {
     ...(isCompany && { hours: companyHours(user), address: user.company?.address || '', lat: loc.lat ?? '', lng: loc.lng ?? '' }),
   });
   const [pw, setPw] = useState({ current: '', next: '' });
+  const [iban, setIban] = useState('');
   const [error, setError] = useState('');
 
   const save = async (e) => {
     e.preventDefault(); setError('');
     if (isCompany && locationError(f)) { setError(locationError(f)); return; }
     try { const r = await api('/auth/me', { method: 'PATCH', body: f }); setUser(r.user); setToast('انحفظت التغييرات'); } catch (err) { setError(err.message); }
+  };
+  const uploadPhoto = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    const fd = new FormData();
+    fd.append('photo', file);
+    try { const r = await api('/auth/me/photo', { method: 'POST', form: fd }); setUser(r.user); setToast('تغيّرت الصورة'); } catch (err) { setError(err.message); }
+  };
+  const requestIban = async (e) => {
+    e.preventDefault(); setError('');
+    try {
+      const r = await api('/auth/me', { method: 'PATCH', body: { iban } });
+      setUser(r.user); setIban('');
+      setToast(r.ibanRequested ? 'انبعت الطلب للإدارة' : 'هاد نفس الـ IBAN الحالي');
+    } catch (err) { setError(err.message); }
   };
   const changePw = async (e) => {
     e.preventDefault(); setError('');
@@ -32,7 +50,11 @@ export default function Profile() {
     <div className="page-head">
       {!isCompany && <nav className="crumbs" aria-label="مسار الصفحة"><ol><li><Link to="/">الرئيسية</Link></li><li><span aria-current="page">حسابي</span></li></ol></nav>}
       <div className="profile-head">
-        <span className="avatar xl" aria-hidden="true">{initial(user.name)}</span>
+        <label className="photo-edit">
+          <Avatar user={user} className="xl" />
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPhoto} aria-label="غيّر صورة الحساب" />
+          <span className="text-link small">{user.profileImage ? 'غيّر الصورة' : 'أضف صورة'}</span>
+        </label>
         <div className="page-head-copy">
           <span className="kicker">{isCompany ? 'إعدادات الشركة' : ROLE[user.role]}</span>
           <h1>{user.name}</h1>
@@ -81,6 +103,19 @@ export default function Profile() {
         )}
         <button type="submit" className="btn" style={{ alignSelf: 'flex-start' }}>احفظ التغييرات</button>
       </form>
+      {isCompany && (
+        <form className="panel" onSubmit={requestIban} aria-labelledby="iban-title">
+          <h2 id="iban-title" className="panel-title"><span className="ic-tile sm"><Icon name="card" size={16} /></span>الحساب البنكي (IBAN)</h2>
+          <div className="info-tile"><Icon name="card" /><div><span>الـ IBAN الحالي للتسويات</span><b className="ltr">{user.company?.iban || '—'}</b></div></div>
+          {user.company?.ibanRequest?.value && (
+            <div className="alert amber">طلب تغيير لـ <b className="ltr">{user.company.ibanRequest.value}</b> بانتظار موافقة الإدارة (من {fmtDate(user.company.ibanRequest.requestedAt)}).</div>
+          )}
+          <Field label="IBAN جديد" hint="التغيير بيحتاج موافقة الإدارة، والتسويات بتضل على الـ IBAN الحالي لحد ما ينعتمد.">
+            <input className="input ltr" required autoComplete="off" placeholder="PS92 PALS 0000 0000 0400 1234 5670 2" value={iban} onChange={(e) => setIban(e.target.value)} />
+          </Field>
+          <button type="submit" className="btn secondary" style={{ alignSelf: 'flex-start' }}>اطلب التغيير</button>
+        </form>
+      )}
       <form className="panel" onSubmit={changePw} aria-labelledby="pw-title">
         <h2 id="pw-title" className="panel-title"><span className="ic-tile sm"><Icon name="lock" size={16} /></span>كلمة المرور</h2>
         <div className="form-grid">

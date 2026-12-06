@@ -99,6 +99,14 @@ export function Icon({ name, size = 20, color = 'currentColor' }) {
   );
 }
 
+// Round profile picture, or the first letter of the name when there is none.
+export function Avatar({ user, className = '' }) {
+  const letter = (user?.name || '?').trim().charAt(0);
+  return user?.profileImage
+    ? <img className={`avatar ${className}`} src={user.profileImage} alt="" />
+    : <span className={`avatar ${className}`} aria-hidden="true">{letter}</span>;
+}
+
 export const Badge = ({ tone = '', children }) => <span className={`badge ${tone}`}>{children}</span>;
 // Status pill with a coloured dot (rental, car and account states).
 export const StatusBadge = ({ map, value }) => <span className={`badge status ${map[value]?.tone || ''}`}>{map[value]?.label || value}</span>;

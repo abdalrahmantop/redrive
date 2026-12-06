@@ -88,7 +88,7 @@ router.post('/:id/favorite', auth, requireRole('renter'), wrap(async (req, res) 
 
 router.get('/company/:companyId', wrap(async (req, res) => {
   const company = await User.findOne({ _id: req.params.companyId, role: 'company', status: 'verified' })
-    .select('name city company ratingAvg ratingCount createdAt').lean();
+    .select('name city company.address company.phone company.description company.location company.hours ratingAvg ratingCount createdAt').lean();
   if (!company) throw httpError(404, 'الشركة مش موجودة');
   const [cars, reviews, trips] = await Promise.all([
     Car.find({ company: company._id, status: 'available' }).select('-documents -plateNumber').lean(),

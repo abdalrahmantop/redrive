@@ -24,7 +24,7 @@ router.use(auth);
 
 const populateAll = (q) => q
   .populate('car', 'brand model year photos city pickupLocation transmission fuel seats dailyPrice')
-  .populate('company', 'name phone ratingAvg ratingCount company')
+  .populate('company', 'name phone ratingAvg ratingCount profileImage company.address company.phone company.description company.location company.hours')
   .populate('renter', 'name phone ratingAvg ratingCount status createdAt city');
 
 async function loadRental(req, roles = ['renter', 'company']) {
