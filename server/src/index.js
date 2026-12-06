@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
-import { config, rules } from './config.js';
+import { config, publicPolicies } from './config.js';
 import Car from './models/Car.js';
 import Payment from './models/Payment.js';
 import Settlement from './models/Settlement.js';
@@ -50,12 +50,7 @@ app.use('/api/reports', reportRoutes);
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 // Public rental policy numbers, so the terms shown to renters always match the rules the API enforces.
-app.get('/api/policies', (req, res) => {
-  const keys = ['responseHours', 'freeCancelHoursAfterAccept', 'freeCancelMinHoursBeforePickup', 'shortNoticeHours', 'shortNoticeFreeHours',
-    'cancelFeeTiers', 'checkoutLockMinutes', 'autoCompleteHours', 'commissionRate', 'termsVersion',
-    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm', 'reviewDays'];
-  res.json(Object.fromEntries(keys.map((k) => [k, rules[k]])));
-});
+app.get('/api/policies', (req, res) => res.json(publicPolicies()));
 
 // Production (e.g. the Render demo): serve the built React client from the same origin,
 // so /api and socket.io keep working with relative URLs. Unknown non-API paths get index.html.

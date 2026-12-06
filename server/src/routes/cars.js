@@ -28,7 +28,7 @@ function distanceKm(from, p) {
 
 // Shared by the search and the near-me search. Only approved cars of verified companies, free for the
 // whole period (with the gap between rentals), and, when times are given, inside the branch hours.
-async function searchCars(query, extra = {}, userId = null) {
+export async function searchCars(query, extra = {}, userId = null) {
   const { city, start, end, minPrice, maxPrice, transmission, fuel, brand, model, seats, minYear, q, sort, lat, lng } = query;
   const filter = { status: 'available', ...extra };
   if (city) filter.city = city;

@@ -5,6 +5,9 @@ export const config = {
   mongoUri: process.env.MONGO_URI || '',
   jwtSecret: process.env.JWT_SECRET || 'dev-secret-change-me',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  // AI assistant (Claude): on when ANTHROPIC_API_KEY is set, or AI_ASSISTANT=on to use an `ant auth login` profile.
+  // Off (AI_ASSISTANT=off or no credentials): the assistant answers with built-in replies.
+  ai: { enabled: process.env.AI_ASSISTANT !== 'off' && (Boolean(process.env.ANTHROPIC_API_KEY) || process.env.AI_ASSISTANT === 'on') },
   // In development, OTP codes are returned in API responses so the flow can be tested without SMS/email providers.
   showDevCodes: process.env.SHOW_DEV_CODES !== 'false',
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
@@ -51,3 +54,11 @@ export const rules = {
   rentalGapHours: 2, // free time kept between two rentals of the same car
   nearbyKm: 20, // radius of the "near me" search
 };
+
+// Rule numbers shown to users (terms page, assistant); the same values the API enforces.
+export function publicPolicies() {
+  const keys = ['responseHours', 'freeCancelHoursAfterAccept', 'freeCancelMinHoursBeforePickup', 'shortNoticeHours', 'shortNoticeFreeHours',
+    'cancelFeeTiers', 'checkoutLockMinutes', 'autoCompleteHours', 'commissionRate', 'termsVersion',
+    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm', 'reviewDays'];
+  return Object.fromEntries(keys.map((k) => [k, rules[k]]));
+}
