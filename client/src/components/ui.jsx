@@ -169,8 +169,8 @@ export function CarImage({ car, height, src, alt }) {
 // Car card: photo with a glass category tag and rating, name, company and city, quick specs with
 // icons, the daily price, and a booking button. The whole card is clickable through the title link;
 // the button sits above it. On hover the card lifts and an LED-like light runs along its edge.
-export function CarCard({ car, days, extra, style }) {
-  const to = `/cars/${car._id}`;
+export function CarCard({ car, days, extra, style, query = '' }) {
+  const to = `/cars/${car._id}${query}`;
   const rated = car.ratingAvg > 0;
   return (
     <article className="car-card" style={style}>

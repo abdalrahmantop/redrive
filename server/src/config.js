@@ -40,4 +40,7 @@ export const rules = {
   resendCooldownSeconds: 60, // wait between two codes on the same channel
   maxCodesPerHour: 5, // codes sent per channel per hour
   sessionHours: 24, // JWT lifetime
+
+  rentalGapHours: 2, // free time kept between two rentals of the same car
+  nearbyKm: 20, // radius of the "near me" search
 };

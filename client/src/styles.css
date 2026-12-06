@@ -332,6 +332,7 @@ table.table { width: 100%; border-collapse: collapse; background: #fff; }
 .search-card { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 20px; background: #fff; border: 1px solid var(--line-soft); border-radius: 24px; box-shadow: 0 28px 64px -28px rgba(15, 26, 46, .32); }
 .search-card .field { flex: 1 1 170px; min-width: 0; }
 .search-card .field.grow { flex: 2 1 220px; }
+.search-card .field.time { flex: 0 1 130px; }
 .search-card label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-6); font-weight: 600; color: var(--muted); }
 .search-card .btn { flex: 0 0 auto; min-width: 150px; }
 @media (max-width: 900px) {
@@ -730,6 +731,10 @@ input.input[type="date"]::-webkit-date-and-time-value { text-align: start; margi
 .segmented.inline { display: inline-grid; grid-auto-flow: column; grid-template-columns: none; }
 .segmented.inline button { padding: 0 14px; height: 36px; }
 .company-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.map-cars { flex: 1 1 100%; display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.map-car { flex: 0 0 220px; display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line-soft); border-radius: 14px; color: inherit; text-decoration: none; }
+.map-car:hover { border-color: var(--blue); }
+.map-car img, .map-car .car-img { width: 72px; height: 52px; object-fit: cover; border-radius: 10px; flex: none; }
 @media (max-width: 960px) {
   .filters-toggle { display: inline-flex; }
   .filters-panel { display: none; }

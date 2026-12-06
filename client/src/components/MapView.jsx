@@ -32,7 +32,7 @@ function groupByCompany(cars) {
   return Object.values(groups);
 }
 
-export default function MapView({ cars, center, onSelectCompany }) {
+export default function MapView({ cars, center, onSelectCompany, label = 'خريطة السيارات', fallback }) {
   const box = useRef(null);
   const mapRef = useRef(null);
   const markers = useRef([]);
@@ -85,7 +85,7 @@ export default function MapView({ cars, center, onSelectCompany }) {
       <div className="map-box" style={{ display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
         <div className="col" style={{ alignItems: 'center' }}>
           <b>{KEY ? 'ما قدرنا نحمّل الخريطة' : 'الخريطة بتحتاج مفتاح Google Maps'}</b>
-          <span className="muted small">{KEY ? 'تأكد من الإنترنت وجرّب مرة ثانية. السيارات معروضة تحت.' : 'حط VITE_GOOGLE_MAPS_KEY بملف client/.env. لهلأ السيارات مرتّبة حسب القرب من موقعك تحت.'}</span>
+          <span className="muted small">{fallback || (KEY ? 'تأكد من الإنترنت وجرّب مرة ثانية. السيارات معروضة تحت.' : 'حط VITE_GOOGLE_MAPS_KEY بملف client/.env. لهلأ السيارات مرتّبة حسب القرب من موقعك تحت.')}</span>
           {KEY && <button type="button" className="btn secondary sm" onClick={() => { setFailed(false); setAttempt((a) => a + 1); }}>جرّب مرة ثانية</button>}
         </div>
       </div>
@@ -93,8 +93,8 @@ export default function MapView({ cars, center, onSelectCompany }) {
   }
   return (
     <div className="col" style={{ gap: 6 }}>
-      <div className="map-box" ref={box} role="region" aria-label="خريطة السيارات" />
-      {hidden > 0 && <span className="muted small">{hidden === 1 ? 'في سيارة وحدة' : `في ${hidden} سيارات`} بدون موقع على الخريطة، بتلاقيهم بالقائمة.</span>}
+      <div className="map-box" ref={box} role="region" aria-label={label} />
+      {hidden > 0 && !fallback && <span className="muted small">{hidden === 1 ? 'في سيارة وحدة' : `في ${hidden} سيارات`} بدون موقع على الخريطة، بتلاقيهم بالقائمة.</span>}
     </div>
   );
 }

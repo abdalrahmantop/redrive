@@ -10,7 +10,7 @@ export function httpError(status, message) {
 export function errorHandler(err, req, res, next) {
   if (err.code === 11000) {
     const field = Object.keys(err.keyValue || {})[0];
-    return res.status(409).json({ message: field === 'email' ? 'الإيميل مستخدم' : field === 'phone' ? 'رقم الجوال مستخدم' : 'القيمة مستخدمة' });
+    return res.status(409).json({ message: field === 'email' ? 'الإيميل مستخدم' : field === 'phone' ? 'رقم الجوال مستخدم' : field === 'plateKey' ? 'رقم اللوحة مسجّل لسيارة ثانية' : 'القيمة مستخدمة' });
   }
   if (err.name === 'ValidationError' || err.name === 'CastError') return res.status(400).json({ message: 'بيانات غير صحيحة' });
   if (!err.status) console.error(err);

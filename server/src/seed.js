@@ -39,7 +39,7 @@ export async function seed() {
     { ...verified, status: 'pending', role: 'renter', name: 'يوسف بركات', email: 'yousef@redrive.ps', phone: '+970590000012', city: 'bethlehem', documents: docs(['nationalId', 'drivingLicense']) },
   ]);
 
-  const base = { availableFrom: at10(-30), availableTo: at10(120), status: 'available', photos: [], documents: docs(['registration', 'insurance']) };
+  const base = { availableFrom: at10(-30), availableTo: at10(120), status: 'available', photos: [], documents: docs(['registration']) };
   const loc = (c) => ({ address: c.company.address, ...c.company.location });
   const cars = await Car.create([
     { ...base, company: najma._id, brand: 'Ford', model: 'Explorer', photos: ['/uploads/seed/ford-explorer.webp'], year: 2022, transmission: 'automatic', fuel: 'petrol', seats: 7, city: 'ramallah', dailyPrice: 260, plateNumber: '6-1234-95', pickupLocation: loc(najma), features: ['كاميرا خلفية', 'حساسات ركن', 'Apple CarPlay', 'بلوتوث'] },

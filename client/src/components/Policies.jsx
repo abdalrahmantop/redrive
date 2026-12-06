@@ -7,6 +7,7 @@ import { Modal } from './ui.jsx';
 const DEFAULTS = {
   responseHours: 12, freeCancelHoursAfterAccept: 6, lateCancelChargeRate: 0.6, noShowGraceHours: 2,
   lateGraceHours: 1, extensionMinHoursBefore: 12, termsVersion: '2026-11', otpMinutes: 5, resetMinutes: 15, resendCooldownSeconds: 60,
+  rentalGapHours: 2, nearbyKm: 20,
 };
 
 export function usePolicies() {

@@ -30,6 +30,10 @@ export const USER_STATUS = {
   deleted: { label: 'محذوف', tone: 'red' },
 };
 export const ROLE = { renter: 'مستأجر', company: 'شركة تأجير', admin: 'أدمن' };
+// Optional per-car company rules (SR-10.3).
+export const FUEL_POLICY = { full_to_full: 'استلمها فل ورجّعها فل', same_level: 'رجّعها بنفس مستوى الوقود' };
+export const SMOKING_POLICY = { not_allowed: 'ممنوع التدخين', allowed: 'التدخين مسموح' };
+
 export const DOC_LABEL = {
   nationalId: 'الهوية', drivingLicense: 'رخصة السواقة', commercialRegister: 'السجل التجاري',
   companyLicense: 'رخصة مزاولة المهنة', registration: 'رخصة المركبة', insurance: 'التأمين الشامل',

@@ -7,11 +7,12 @@ import { PageTitle } from '../../components/Layout.jsx';
 import { ErrorBox, Field, Icon, Loading, StatusBadge } from '../../components/ui.jsx';
 import LocationField, { locationError } from '../../components/LocationField.jsx';
 import { bookedDays } from '../CarDetails.jsx';
-import { BRANDS, CAR_STATUS, CITIES, FEATURES, FUEL, TRANSMISSION, isoDay, money, fmtDateTime } from '../../labels.js';
+import { BRANDS, CAR_STATUS, CITIES, FEATURES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, isoDay, money, fmtDateTime } from '../../labels.js';
 
 const EMPTY = {
   brand: '', model: '', year: '2023', transmission: 'automatic', fuel: 'petrol', seats: '5', city: 'ramallah',
   pickupAddress: '', dailyPrice: '', plateNumber: '', availableFrom: isoDay(Date.now()), availableTo: isoDay(Date.now() + 180 * 864e5), features: [],
+  additionalPolicies: { fuel: '', smoking: '', notes: '' },
 };
 
 // Styled file picker: shows the chosen file name (or how many photos were picked).
@@ -39,7 +40,7 @@ export default function CarForm() {
   const [blocked, setBlocked] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [car, setCar] = useState(null);
-  const [files, setFiles] = useState({ photos: [], registration: null, insurance: null });
+  const [files, setFiles] = useState({ photos: [], registration: null });
   // Pick-up point on the map: a new car starts from the company's saved location.
   const [loc, setLoc] = useState({ lat: user.company?.location?.lat ?? '', lng: user.company?.location?.lng ?? '' });
   const [removed, setRemoved] = useState([]);
@@ -56,6 +57,7 @@ export default function CarForm() {
         brand: c.brand, model: c.model, year: String(c.year), transmission: c.transmission, fuel: c.fuel, seats: String(c.seats), city: c.city,
         pickupAddress: c.pickupLocation?.address || '', dailyPrice: String(c.dailyPrice), plateNumber: c.plateNumber,
         availableFrom: isoDay(c.availableFrom), availableTo: isoDay(c.availableTo), features: c.features,
+        additionalPolicies: { fuel: c.additionalPolicies?.fuel || '', smoking: c.additionalPolicies?.smoking || '', notes: c.additionalPolicies?.notes || '' },
       });
       setBlocked(c.blockedDates.map(isoDay));
       setLoc({ lat: c.pickupLocation?.lat ?? '', lng: c.pickupLocation?.lng ?? '' });
@@ -64,6 +66,7 @@ export default function CarForm() {
 
   if (loading) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const setPol = (k, v) => setF({ ...f, additionalPolicies: { ...f.additionalPolicies, [k]: v } });
   const booked = bookedDays(bookings);
   const pending = bookedDays(bookings, ['pending']);
 
@@ -85,13 +88,12 @@ export default function CarForm() {
     if (!f.plateNumber) missing.push('رقم اللوحة');
     if (isNew && !files.photos.length) missing.push('الصور');
     if (isNew && !files.registration) missing.push('رخصة المركبة');
-    if (isNew && !files.insurance) missing.push('التأمين');
     const stop = (msg) => { setError(msg); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     if (missing.length) return stop(`في معلومات ناقصة: ${missing.join('، ')}`);
     if (locationError(loc)) return stop(locationError(loc));
     if (!isNew && car.photos.length - removed.length + files.photos.length < 1) return stop('لازم تضل صورة وحدة على الأقل للسيارة.');
     const fd = new FormData();
-    Object.entries(f).forEach(([k, v]) => fd.append(k, k === 'features' ? JSON.stringify(v) : v));
+    Object.entries(f).forEach(([k, v]) => fd.append(k, k === 'features' || k === 'additionalPolicies' ? JSON.stringify(v) : v));
     if (ai) fd.append('aiSuggestedPrice', ai.price);
     fd.append('blockedDates', JSON.stringify(blocked));
     // Always send the coordinates, so saving the form keeps (or clears) the car's place on the map.
@@ -100,7 +102,6 @@ export default function CarForm() {
     if (removed.length) fd.append('removePhotos', JSON.stringify(removed));
     files.photos.forEach((p) => fd.append('photos', p));
     if (files.registration) fd.append('registration', files.registration);
-    if (files.insurance) fd.append('insurance', files.insurance);
     setBusy(true);
     try {
       const r = await api(isNew ? '/cars' : `/cars/${id}`, { method: isNew ? 'POST' : 'PATCH', form: fd });
@@ -198,6 +199,16 @@ export default function CarForm() {
           </div>
         </section>
 
+        <section className="panel" aria-labelledby="pol-title">
+          <h2 id="pol-title" className="panel-title"><span className="ic-tile sm"><Icon name="doc" size={16} /></span>سياسات إضافية <span className="muted small">(اختياري)</span></h2>
+          <p className="muted small">بتظهر للمستأجر بصفحة السيارة قبل ما يحجز.</p>
+          <div className="form-grid">
+            <Field label="الوقود"><select className="input" value={f.additionalPolicies.fuel} onChange={(e) => setPol('fuel', e.target.value)}><option value="">بدون</option>{Object.entries(FUEL_POLICY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+            <Field label="التدخين"><select className="input" value={f.additionalPolicies.smoking} onChange={(e) => setPol('smoking', e.target.value)}><option value="">بدون</option>{Object.entries(SMOKING_POLICY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          </div>
+          <Field label="ملاحظات ثانية" hint={`${f.additionalPolicies.notes.length}/300`}><textarea className="input" rows={2} maxLength={300} value={f.additionalPolicies.notes} onChange={(e) => setPol('notes', e.target.value)} placeholder="مثلاً: ممنوع الحيوانات الأليفة" /></Field>
+        </section>
+
         <section className="panel" aria-labelledby="docs-title">
           <h2 id="docs-title" className="panel-title"><span className="ic-tile sm"><Icon name="doc" size={16} /></span>الصور والوثائق</h2>
           <p className="muted small">الوثائق بتشوفها إنت والإدارة بس، وما بتظهر للمستأجرين. {!isNew && 'تغيير الماركة أو الموديل أو السنة أو اللوحة أو الوثائق بيرجّع السيارة لمراجعة الإدارة.'}</p>
@@ -219,8 +230,7 @@ export default function CarForm() {
           {removed.length > 0 && <span className="small" style={{ color: 'var(--red)' }}>{removed.length === 1 ? 'صورة وحدة رح تنشال' : `${removed.length} صور رح تنشال`} لما تحفظ.</span>}
           <FilePick label={isNew ? 'صور السيارة' : 'أضف صور'} hint="لحد 12 صورة" accept="image/*" multiple files={files.photos} onChange={(photos) => setFiles({ ...files, photos })} />
           <div className="form-grid">
-            <FilePick label="رخصة المركبة" hint="صورة أو PDF" accept="image/*,application/pdf" files={files.registration} onChange={(registration) => setFiles({ ...files, registration })} />
-            <FilePick label="التأمين الشامل" hint="صورة أو PDF" accept="image/*,application/pdf" files={files.insurance} onChange={(insurance) => setFiles({ ...files, insurance })} />
+            <FilePick label="رخصة المركبة" hint={isNew ? 'صورة أو PDF' : 'ارفع رخصة جديدة بس إذا تغيّرت'} accept="image/*,application/pdf" files={files.registration} onChange={(registration) => setFiles({ ...files, registration })} />
           </div>
         </section>
 

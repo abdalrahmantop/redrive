@@ -4,7 +4,8 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Calendar from '../components/Calendar.jsx';
 import { CarImage, ErrorBox, Icon, Loading, Stars, useLoad } from '../components/ui.jsx';
-import { CITIES, FUEL, TRANSMISSION, carName, initial, countDays, dayName, daysWord, isoDay, money, fmtDate, slotsForDay } from '../labels.js';
+import MapView from '../components/MapView.jsx';
+import { CITIES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, carName, initial, countDays, dayName, daysWord, isoDay, money, fmtDate, slotsForDay } from '../labels.js';
 import { OpeningHours } from '../components/Hours.jsx';
 
 export function bookedDays(bookings, statuses = ['confirmed', 'active']) {
@@ -132,6 +133,16 @@ export default function CarDetails() {
                   <div className="chips">{car.features.map((f) => <span key={f} className="badge">{f}</span>)}</div>
                 </>
               )}
+              {(car.additionalPolicies?.fuel || car.additionalPolicies?.smoking || car.additionalPolicies?.notes) && (
+                <>
+                  <h3>سياسات الشركة لهالسيارة</h3>
+                  <ul className="check-list">
+                    {car.additionalPolicies.fuel && <li><Icon name="fuel" size={18} /><span>{FUEL_POLICY[car.additionalPolicies.fuel]}</span></li>}
+                    {car.additionalPolicies.smoking && <li><Icon name="check" size={18} /><span>{SMOKING_POLICY[car.additionalPolicies.smoking]}</span></li>}
+                    {car.additionalPolicies.notes && <li><Icon name="doc" size={18} /><span>{car.additionalPolicies.notes}</span></li>}
+                  </ul>
+                </>
+              )}
             </section>
 
             <section className="panel" ref={calRef} aria-labelledby="dates-title">
@@ -158,6 +169,9 @@ export default function CarDetails() {
                 <li><Icon name="pin" size={18} /><span><b>{car.pickupLocation?.address}</b><br /><span className="small muted">بتستلم السيارة وبترجّعها على نفس الفرع.</span></span></li>
                 <li><Icon name="clock" size={18} /><span>الاستلام والتسليم بالساعة اللي بتختارها، ضمن ساعات دوام الفرع.</span></li>
               </ul>
+              {car.pickupLocation?.lat != null && (
+                <MapView cars={[car]} label="مكان الاستلام على الخريطة" fallback="العنوان مكتوب فوق، والخريطة بتظهر لما ينضاف مفتاح Google Maps." />
+              )}
               <h3>ساعات دوام الفرع</h3>
               <OpeningHours company={car.company} />
             </section>

@@ -78,6 +78,7 @@ router.post('/verifications/:id', wrap(async (req, res) => {
 
 router.get('/cars', wrap(async (req, res) => {
   const cars = await Car.find({ status: 'pending' }).populate('company', 'name').sort('updatedAt').lean();
+  cars.forEach((c) => { c.documents = c.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) })); });
   res.json({ cars });
 }));
 

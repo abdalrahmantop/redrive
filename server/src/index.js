@@ -7,6 +7,7 @@ import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 import { config, rules } from './config.js';
+import Car from './models/Car.js';
 import Payment from './models/Payment.js';
 import VerificationCode from './models/VerificationCode.js';
 import { connectDb } from './services/db.js';
@@ -48,11 +49,11 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/policies', (req, res) => {
   const {
     responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours,
-    lateGraceHours, extensionMinHoursBefore, termsVersion, otpMinutes, resetMinutes, resendCooldownSeconds,
+    lateGraceHours, extensionMinHoursBefore, termsVersion, otpMinutes, resetMinutes, resendCooldownSeconds, rentalGapHours, nearbyKm,
   } = rules;
   res.json({
     responseHours, freeCancelHoursAfterAccept, lateCancelChargeRate, noShowGraceHours, lateGraceHours, extensionMinHoursBefore, termsVersion,
-    otpMinutes, resetMinutes, resendCooldownSeconds,
+    otpMinutes, resetMinutes, resendCooldownSeconds, rentalGapHours, nearbyKm,
   });
 });
 
@@ -90,6 +91,9 @@ if (inMemory) {
   const { seed } = await import('./seed.js');
   await seed();
 }
+// Cars got a GeoJSON point (near-me search) and a unique normalized plate; fill them on older cars first.
+await Car.backfillDerived().catch((err) => console.error('[db] car backfill:', err.message));
+await Car.syncIndexes().catch((err) => console.error('[db] car indexes:', err.message));
 
 // Auto-reject requests the company did not answer within 12 hours
 setInterval(() => expirePendingRentals().catch(console.error), 60000);

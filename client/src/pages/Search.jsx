@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api.js';
-import { CarCard, Empty, ErrorBox, Icon, PageHead, SkeletonCards, Stars, useLoad } from '../components/ui.jsx';
+import { CarCard, CarImage, Empty, ErrorBox, Icon, PageHead, SkeletonCards, Stars, useLoad } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
-import { BRANDS, CITIES, FUEL, TRANSMISSION, initial, money, isoDay } from '../labels.js';
+import { BRANDS, CITIES, FUEL, HOURS, TRANSMISSION, initial, money, isoDay } from '../labels.js';
+import { usePolicies } from '../components/Policies.jsx';
 
-const FILTER_KEYS = ['minPrice', 'maxPrice', 'transmission', 'fuel', 'brand', 'minYear', 'seats'];
+const FILTER_KEYS = ['minPrice', 'maxPrice', 'transmission', 'fuel', 'brand', 'model', 'minYear', 'seats'];
+
+// "2026-12-10" + "10:00" (Palestine time on the renter's device) -> ISO for the API; a date alone stays a date.
+const moment = (day, time) => (day && time ? new Date(`${day}T${time}`).toISOString() : day);
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
@@ -25,16 +29,25 @@ export default function Search() {
   }, [near, pos]);
 
   const query = useMemo(() => ({
-    city: near ? '' : get('city'), start: get('start'), end: get('end'), minPrice: get('minPrice'), maxPrice: get('maxPrice'),
-    transmission: get('transmission'), fuel: get('fuel'), brand: get('brand'), seats: get('seats'), minYear: get('minYear'), q: get('q'),
+    city: near ? '' : get('city'), start: get('end') ? moment(get('start'), get('st')) : '', end: get('start') ? moment(get('end'), get('et')) : '',
+    minPrice: get('minPrice'), maxPrice: get('maxPrice'),
+    transmission: get('transmission'), fuel: get('fuel'), brand: get('brand'), model: get('model'), seats: get('seats'), minYear: get('minYear'), q: get('q'),
     sort: get('sort') || (near ? 'distance' : ''), ...(near && pos ? pos : {}),
   }), [params, pos]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data, loading, error } = useLoad(() => (near && !pos ? new Promise(() => {}) : api(`/cars${qs(query)}`)), [JSON.stringify(query)]);
+  // Near me: only cars within the platform radius (20 km) of the renter.
+  const { data, loading, error } = useLoad(() => (near && !pos ? new Promise(() => {}) : api(`/cars${near ? '/nearby' : ''}${qs(query)}`)), [JSON.stringify(query)]);
+  const policies = usePolicies();
+  // Car links carry the chosen dates and times, so the booking box starts filled.
+  const carQuery = get('start') && get('end') ? `?${new URLSearchParams({ start: `${get('start')}T${get('st') || '10:00'}`, end: `${get('end')}T${get('et') || '10:00'}` })}` : '';
 
   const set = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); };
   const toggle = (k, v) => { const cur = get(k).split(',').filter(Boolean); set(k, (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]).join(',')); };
-  const clearFilters = () => setParams(new URLSearchParams({ ...(get('city') && { city: get('city') }), ...(near && { near: '1' }), ...(get('start') && { start: get('start'), end: get('end') }) }));
-  const days = get('start') && get('end') ? Math.max(1, Math.round((new Date(get('end')) - new Date(get('start'))) / 86400000)) : 0;
+  const clearFilters = () => setParams(new URLSearchParams({
+    ...(get('city') && { city: get('city') }), ...(near && { near: '1' }),
+    ...['start', 'end', 'st', 'et'].reduce((o, k) => (get(k) ? { ...o, [k]: get(k) } : o), {}),
+  }));
+  // Every started 24 hours is a day, at least one.
+  const days = get('start') && get('end') ? Math.max(1, Math.ceil((new Date(`${get('end')}T${get('et') || '10:00'}`) - new Date(`${get('start')}T${get('st') || '10:00'}`)) / 86400000)) : 0;
   const onSelect = useCallback((g) => setSelected(g), []);
   const cars = data?.cars || [];
   const active = FILTER_KEYS.filter((k) => get(k)).length;
@@ -64,7 +77,9 @@ export default function Search() {
               </select>
             </div>
             <div className="field"><label htmlFor="s"><Icon name="calendar" size={18} color="var(--blue)" />الاستلام</label><input id="s" type="date" className="input" value={get('start')} min={isoDay(Date.now())} onChange={(e) => set('start', e.target.value)} /></div>
+            <div className="field time"><label htmlFor="st"><Icon name="clock" size={18} color="var(--blue)" />ساعة الاستلام</label><select id="st" className="input" value={get('st')} onChange={(e) => set('st', e.target.value)}><option value="">أي ساعة</option>{HOURS.map((h) => <option key={h}>{h}</option>)}</select></div>
             <div className="field"><label htmlFor="e"><Icon name="calendar" size={18} color="var(--blue)" />التسليم</label><input id="e" type="date" className="input" value={get('end')} min={get('start')} onChange={(e) => set('end', e.target.value)} /></div>
+            <div className="field time"><label htmlFor="et"><Icon name="clock" size={18} color="var(--blue)" />ساعة التسليم</label><select id="et" className="input" value={get('et')} onChange={(e) => set('et', e.target.value)}><option value="">أي ساعة</option>{HOURS.map((h) => <option key={h}>{h}</option>)}</select></div>
           </form>
         </div>
       </div>
@@ -94,6 +109,10 @@ export default function Search() {
             <div className="fp-sec">
               <label className="bold small" htmlFor="brand">الماركة</label>
               <select id="brand" className="input" value={get('brand')} onChange={(e) => set('brand', e.target.value)}><option value="">كل الماركات</option>{BRANDS.map((b) => <option key={b}>{b}</option>)}</select>
+            </div>
+            <div className="fp-sec">
+              <label className="bold small" htmlFor="model">الموديل</label>
+              <input id="model" className="input" placeholder="مثلاً Tucson" value={get('model')} onChange={(e) => set('model', e.target.value.trim())} />
             </div>
             <div className="fp-sec">
               <label className="bold small" htmlFor="year">سنة الصنع</label>
@@ -131,6 +150,7 @@ export default function Search() {
             <ErrorBox error={error} />
             {view === 'map' && (
               <>
+                {near && <span className="muted small">بنعرض السيارات اللي ضمن {policies.nearbyKm || 20} كم من موقعك.</span>}
                 <MapView cars={cars} center={near ? pos : null} onSelectCompany={onSelect} />
                 {selected && (
                   <div className="panel company-strip">
@@ -142,6 +162,18 @@ export default function Search() {
                       </div>
                     </div>
                     <Link className="btn secondary sm" to={`/companies/${selected.company._id}`}>صفحة الشركة</Link>
+                    <div className="map-cars" aria-label={`سيارات ${selected.company.name}`}>
+                      {selected.cars.map((c) => (
+                        <Link key={c._id} to={`/cars/${c._id}${carQuery}`} className="map-car">
+                          <CarImage car={c} />
+                          <span className="col" style={{ gap: 2 }}>
+                            <b>{c.brand} {c.model} {c.year}</b>
+                            <span className="small muted">{TRANSMISSION[c.transmission]} · <Stars value={c.ratingAvg} /></span>
+                            <b className="small">{money(c.dailyPrice)}/يوم</b>
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
                   </div>
                 )}
               </>
@@ -149,11 +181,11 @@ export default function Search() {
             {loading ? <SkeletonCards count={6} /> : cars.length === 0 ? (
               <Empty
                 title="ما في سيارات بتطابق بحثك"
-                text="جرّب توسّع نطاق السعر، أو شيل فلتر من الفلاتر المفعّلة، أو اختار تواريخ ثانية."
+                text="جرّب توسّع نطاق السعر، أو شيل فلتر من الفلاتر المفعّلة، أو اختار تواريخ أو ساعات ثانية ضمن دوام الفروع."
                 action={active > 0 ? <button type="button" className="btn secondary" onClick={clearFilters}>مسح الفلاتر</button> : null}
               />
             ) : (
-              <div className="grid cards">{cars.map((c) => <CarCard key={c._id} car={c} days={days} />)}</div>
+              <div className="grid cards">{cars.map((c) => <CarCard key={c._id} car={c} days={days} query={carQuery} />)}</div>
             )}
           </section>
         </div>

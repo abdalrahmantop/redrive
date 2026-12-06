@@ -1,38 +1,53 @@
 import { Router } from 'express';
-import Car from '../models/Car.js';
+import Car, { FUEL_POLICIES, SMOKING_POLICIES, normalizePlate } from '../models/Car.js';
 import User from '../models/User.js';
 import Rental from '../models/Rental.js';
 import Review from '../models/Review.js';
 import { auth, optionalAuth, requireRole, requireVerified } from '../middleware/auth.js';
-import { upload, fileUrl } from '../middleware/upload.js';
+import { carUpload, fileUrl } from '../middleware/upload.js';
+import { privateRef, signedFileUrl } from '../services/files.js';
 import { wrap, httpError } from '../middleware/error.js';
-import { BLOCKING_STATUSES } from '../services/availability.js';
+import { BLOCKING_STATUSES, clashQuery } from '../services/availability.js';
+import { closedReason } from '../services/hours.js';
+import { rules } from '../config.js';
 import { estimatePrice } from '../services/price.js';
 import { notifyAdmins } from '../services/notify.js';
 
 const router = Router();
 const companyFields = 'name ratingAvg ratingCount company.address company.location company.hours city status';
 
-// Public search: city, dates, price, transmission, fuel, brand, seats, minYear, q, sort, near (lat,lng)
-router.get('/', wrap(async (req, res) => {
-  const { city, start, end, minPrice, maxPrice, transmission, fuel, brand, model, seats, minYear, q, sort, lat, lng } = req.query;
-  const filter = { status: 'available' };
+const escapeRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const hasTime = (x) => /T\d{2}:\d{2}/.test(String(x || ''));
+const toRad = (x) => (x * Math.PI) / 180;
+function distanceKm(from, p) {
+  if (p?.lat == null || p?.lng == null) return null;
+  const dLat = toRad(p.lat - from.lat); const dLng = toRad(p.lng - from.lng);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(from.lat)) * Math.cos(toRad(p.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
+// Shared by the search and the near-me search. Only approved cars of verified companies, free for the
+// whole period (with the gap between rentals), and, when times are given, inside the branch hours.
+async function searchCars(query, extra = {}) {
+  const { city, start, end, minPrice, maxPrice, transmission, fuel, brand, model, seats, minYear, q, sort, lat, lng } = query;
+  const filter = { status: 'available', ...extra };
   if (city) filter.city = city;
   if (transmission) filter.transmission = { $in: String(transmission).split(',') };
   if (fuel) filter.fuel = { $in: String(fuel).split(',') };
   if (brand) filter.brand = brand;
-  if (model) filter.model = model;
+  if (model) filter.model = new RegExp(`^${escapeRe(model)}$`, 'i');
   if (seats) filter.seats = { $gte: Number(seats) };
   if (minYear) filter.year = { $gte: Number(minYear) };
   if (minPrice || maxPrice) filter.dailyPrice = { ...(minPrice && { $gte: Number(minPrice) }), ...(maxPrice && { $lte: Number(maxPrice) }) };
-  if (q) filter.$or = [{ brand: new RegExp(q, 'i') }, { model: new RegExp(q, 'i') }];
+  if (q) filter.$or = [{ brand: new RegExp(escapeRe(q), 'i') }, { model: new RegExp(escapeRe(q), 'i') }];
 
   let s; let e;
   if (start && end) {
     s = new Date(start); e = new Date(end);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || !(s < e)) throw httpError(400, 'تاريخ التسليم لازم يكون بعد الاستلام');
     filter.availableFrom = { $lte: s };
     filter.availableTo = { $gte: new Date(e.getTime() - 86400000) };
-    const busy = await Rental.distinct('car', { status: { $in: BLOCKING_STATUSES }, startDate: { $lt: e }, endDate: { $gt: s } });
+    const busy = await Rental.distinct('car', clashQuery(s, e));
     filter._id = { $nin: busy };
   }
   let cars = await Car.find(filter).populate('company', companyFields).lean();
@@ -41,16 +56,12 @@ router.get('/', wrap(async (req, res) => {
     const keys = new Set();
     for (let t = s.getTime(); t < e.getTime(); t += 86400000) keys.add(new Date(t).toISOString().slice(0, 10));
     cars = cars.filter((c) => !c.blockedDates.some((d) => keys.has(new Date(d).toISOString().slice(0, 10))));
+    // Times given: drop cars whose branch is closed at pick-up or return.
+    if (hasTime(start) && hasTime(end)) cars = cars.filter((c) => !closedReason(c.company, s, 'الاستلام') && !closedReason(c.company, e, 'التسليم'));
   }
   if (lat && lng) {
-    const toRad = (x) => (x * Math.PI) / 180;
-    cars.forEach((c) => {
-      const p = c.pickupLocation;
-      if (p?.lat == null) { c.distanceKm = null; return; }
-      const dLat = toRad(p.lat - lat); const dLng = toRad(p.lng - lng);
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat)) * Math.cos(toRad(p.lat)) * Math.sin(dLng / 2) ** 2;
-      c.distanceKm = Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
-    });
+    const from = { lat: Number(lat), lng: Number(lng) };
+    cars.forEach((c) => { c.distanceKm = distanceKm(from, c.pickupLocation); });
   }
   const sorters = {
     price: (a, b) => a.dailyPrice - b.dailyPrice,
@@ -59,8 +70,22 @@ router.get('/', wrap(async (req, res) => {
     newest: (a, b) => b.createdAt - a.createdAt,
   };
   cars.sort(sorters[sort] || ((a, b) => (b.ratingAvg * 10 - b.dailyPrice / 50) - (a.ratingAvg * 10 - a.dailyPrice / 50)));
-  cars.forEach((c) => { delete c.documents; delete c.plateNumber; });
-  res.json({ cars });
+  cars.forEach((c) => { delete c.documents; delete c.plateNumber; delete c.plateKey; delete c.geo; });
+  return cars;
+}
+
+// Public search: city, dates (with optional times), price, transmission, fuel, brand, model, seats, minYear, q, sort, lat/lng
+router.get('/', wrap(async (req, res) => {
+  res.json({ cars: await searchCars(req.query) });
+}));
+
+// Cars within the near-me radius (20 km) of the renter's position, nearest first unless another sort is asked.
+router.get('/nearby', wrap(async (req, res) => {
+  const lat = Number(req.query.lat); const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw httpError(400, 'الموقع مش صحيح');
+  const geo = { $geoWithin: { $centerSphere: [[lng, lat], rules.nearbyKm / 6378.1] } };
+  const cars = await searchCars({ ...req.query, city: '', sort: req.query.sort || 'distance' }, { geo });
+  res.json({ cars, radiusKm: rules.nearbyKm });
 }));
 
 router.post('/estimate-price', auth, requireRole('company'), (req, res) => {
@@ -74,7 +99,7 @@ router.get('/mine', auth, requireRole('company'), wrap(async (req, res) => {
 }));
 
 router.get('/favorites', auth, wrap(async (req, res) => {
-  const user = await User.findById(req.user._id).populate({ path: 'favorites', match: { status: 'available' }, populate: { path: 'company', select: 'name' } });
+  const user = await User.findById(req.user._id).populate({ path: 'favorites', match: { status: 'available' }, select: '-documents -plateNumber -plateKey -geo', populate: { path: 'company', select: 'name' } });
   res.json({ cars: user.favorites });
 }));
 
@@ -91,7 +116,7 @@ router.get('/company/:companyId', wrap(async (req, res) => {
     .select('name city company.address company.phone company.description company.location company.hours ratingAvg ratingCount createdAt').lean();
   if (!company) throw httpError(404, 'الشركة مش موجودة');
   const [cars, reviews, trips] = await Promise.all([
-    Car.find({ company: company._id, status: 'available' }).select('-documents -plateNumber').lean(),
+    Car.find({ company: company._id, status: 'available' }).select('-documents -plateNumber -plateKey -geo').lean(),
     Review.find({ targetUser: company._id, targetType: 'company' }).populate('author', 'name').sort('-createdAt').limit(20).lean(),
     Rental.countDocuments({ company: company._id, status: 'completed' }),
   ]);
@@ -109,12 +134,12 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
     Review.find({ car: car._id, targetType: 'car' }).populate('author', 'name').sort('-createdAt').lean(),
     Rental.countDocuments({ company: car.company._id, status: 'completed' }),
   ]);
-  if (!isOwner && !isAdmin) { delete car.documents; delete car.plateNumber; }
+  delete car.plateKey; delete car.geo;
+  if (!isOwner && !isAdmin) { delete car.documents; delete car.plateNumber; } else car.documents = car.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) }));
   const favorite = req.user?.favorites?.some((f) => String(f) === String(car._id)) || false;
   res.json({ car, bookings, reviews, companyTrips, favorite });
 }));
 
-const carUpload = upload.fields([{ name: 'photos', maxCount: 12 }, { name: 'registration', maxCount: 1 }, { name: 'insurance', maxCount: 1 }]);
 
 function parseCarBody(body) {
   const out = {};
@@ -124,24 +149,40 @@ function parseCarBody(body) {
   if (body.availableTo) out.availableTo = new Date(body.availableTo);
   if (body.features !== undefined) out.features = [].concat(JSON.parse(body.features || '[]'));
   if (body.blockedDates !== undefined) out.blockedDates = JSON.parse(body.blockedDates || '[]').map((d) => new Date(d));
+  if (body.additionalPolicies !== undefined) {
+    let p;
+    try { p = JSON.parse(body.additionalPolicies || '{}') || {}; } catch { throw httpError(400, 'السياسات الإضافية مش صحيحة'); }
+    if (p.fuel && !FUEL_POLICIES.includes(p.fuel)) throw httpError(400, 'سياسة الوقود مش صحيحة');
+    if (p.smoking && !SMOKING_POLICIES.includes(p.smoking)) throw httpError(400, 'سياسة التدخين مش صحيحة');
+    const notes = String(p.notes || '').trim();
+    if (notes.length > 300) throw httpError(400, 'الملاحظات لازم تكون أقل من 300 حرف');
+    out.additionalPolicies = { fuel: p.fuel || null, smoking: p.smoking || null, notes: notes || undefined };
+  }
   if (body.pickupAddress !== undefined) {
     out.pickupLocation = { address: body.pickupAddress, lat: Number(body.lat) || undefined, lng: Number(body.lng) || undefined };
   }
   return out;
 }
 
+async function assertPlateFree(plateNumber, carId) {
+  const key = normalizePlate(plateNumber);
+  if (!key) throw httpError(400, 'اكتب رقم اللوحة');
+  if (await Car.exists({ plateKey: key, ...(carId ? { _id: { $ne: carId } } : {}) })) throw httpError(409, 'رقم اللوحة مسجّل لسيارة ثانية');
+}
+
 router.post('/', auth, requireRole('company'), requireVerified, carUpload, wrap(async (req, res) => {
   const data = parseCarBody(req.body);
   const files = req.files || {};
   if (!files.photos?.length) throw httpError(400, 'أضف صورة وحدة على الأقل');
-  if (!files.registration?.[0] || !files.insurance?.[0]) throw httpError(400, 'ارفع رخصة المركبة والتأمين');
+  if (!files.registration?.[0]) throw httpError(400, 'ارفع رخصة المركبة');
   if (!(data.availableFrom < data.availableTo)) throw httpError(400, 'فترة التوفر غير صحيحة');
+  await assertPlateFree(data.plateNumber);
   const car = await Car.create({
     ...data,
     company: req.user._id,
     pickupLocation: data.pickupLocation?.address ? data.pickupLocation : { address: req.user.company?.address, ...req.user.company?.location },
     photos: files.photos.map(fileUrl),
-    documents: [{ type: 'registration', url: fileUrl(files.registration[0]) }, { type: 'insurance', url: fileUrl(files.insurance[0]) }],
+    documents: [{ type: 'registration', url: privateRef(files.registration[0]) }],
     status: 'pending',
   });
   await notifyAdmins({ type: 'car', title: 'سيارة جديدة بانتظار الاعتماد', body: `${car.brand} ${car.model} ${car.year} · ${req.user.name}`, link: '/admin/cars' });
@@ -155,12 +196,17 @@ router.patch('/:id', auth, requireRole('company'), carUpload, wrap(async (req, r
   const files = req.files || {};
   // Changing the car's identity or documents sends it back for admin review
   const needsReview = ['brand', 'model', 'year', 'plateNumber'].some((k) => data[k] !== undefined && String(data[k]) !== String(car[k]))
-    || files.registration || files.insurance;
+    || files.registration;
+  if (data.plateNumber !== undefined) await assertPlateFree(data.plateNumber, car._id);
+  if (data.availableFrom || data.availableTo) {
+    const from = data.availableFrom || car.availableFrom; const to = data.availableTo || car.availableTo;
+    if (!(from < to)) throw httpError(400, 'فترة التوفر غير صحيحة');
+  }
   Object.assign(car, data);
   if (files.photos?.length) car.photos = [...car.photos, ...files.photos.map(fileUrl)];
   if (req.body.removePhotos) car.photos = car.photos.filter((p) => !JSON.parse(req.body.removePhotos).includes(p));
-  if (files.registration) car.documents = [...car.documents.filter((d) => d.type !== 'registration'), { type: 'registration', url: fileUrl(files.registration[0]) }];
-  if (files.insurance) car.documents = [...car.documents.filter((d) => d.type !== 'insurance'), { type: 'insurance', url: fileUrl(files.insurance[0]) }];
+  // A new vehicle license replaces the old one; insurance is no longer asked for, so older insurance files are dropped.
+  if (files.registration) car.documents = [{ type: 'registration', url: privateRef(files.registration[0]) }];
   if (needsReview) {
     car.status = 'pending';
     await notifyAdmins({ type: 'car', title: 'سيارة بوثائق معدّلة بانتظار الاعتماد', body: `${car.brand} ${car.model}`, link: '/admin/cars' });

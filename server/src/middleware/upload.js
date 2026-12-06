@@ -19,4 +19,11 @@ export const upload = multer({ storage: multer.diskStorage({ destination: upload
 // Documents: identity papers and car papers, only reachable through signed links (services/files.js).
 export const uploadPrivate = multer({ storage: multer.diskStorage({ destination: privateDir, filename }), limits, fileFilter });
 
+// Car form: photos are public, the vehicle license is private.
+export const carUpload = multer({
+  storage: multer.diskStorage({ destination: (req, file, cb) => cb(null, file.fieldname === 'photos' ? uploadDir : privateDir), filename }),
+  limits,
+  fileFilter: (req, file, cb) => cb(null, file.fieldname === 'photos' ? /^image\/(jpeg|png|webp)$/.test(file.mimetype) : /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.mimetype)),
+}).fields([{ name: 'photos', maxCount: 12 }, { name: 'registration', maxCount: 1 }]);
+
 export const fileUrl = (file) => `/uploads/${file.filename}`;
