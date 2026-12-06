@@ -28,6 +28,7 @@ import AdminDashboard from './pages/admin/Dashboard.jsx';
 import AdminVerify from './pages/admin/Verify.jsx';
 import AdminCars from './pages/admin/Cars.jsx';
 import AdminUsers from './pages/admin/Users.jsx';
+import AdminSettlements from './pages/admin/Settlements.jsx';
 
 export default function App() {
   return (
@@ -68,6 +69,7 @@ export default function App() {
             <Route path="verify" element={<AdminVerify />} />
             <Route path="cars" element={<AdminCars />} />
             <Route path="users" element={<AdminUsers />} />
+            <Route path="settlements" element={<AdminSettlements />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

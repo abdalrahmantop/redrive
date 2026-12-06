@@ -237,6 +237,7 @@ export function AdminLayout() {
     { to: '/admin', label: 'نظرة عامة', icon: 'home', end: true },
     { to: '/admin/verify', label: 'توثيق الحسابات', icon: 'shield', count: data?.pendingUsers },
     { to: '/admin/cars', label: 'اعتماد السيارات', icon: 'car', count: data?.pendingCars },
+    { to: '/admin/settlements', label: 'التسويات', icon: 'card', count: data?.pendingSettlements },
     { to: '/admin/users', label: 'المستخدمين', icon: 'users' },
   ];
   return (

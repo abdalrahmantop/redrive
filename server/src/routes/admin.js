@@ -6,6 +6,8 @@ import Car from '../models/Car.js';
 import Rental from '../models/Rental.js';
 import Payment from '../models/Payment.js';
 import Review from '../models/Review.js';
+import Settlement from '../models/Settlement.js';
+import { createMonthlySettlements, markSettlementPaid } from '../services/settlements.js';
 import { auth, requireRole } from '../middleware/auth.js';
 import { wrap, httpError } from '../middleware/error.js';
 import { notify, sendEmail } from '../services/notify.js';
@@ -16,7 +18,8 @@ router.use(auth, requireRole('admin'));
 
 router.get('/dashboard', wrap(async (req, res) => {
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-  const [pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, fee, recentReviews] = await Promise.all([
+  const [pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, fee, recentReviews] = await Promise.all([
+    Settlement.countDocuments({ status: 'pending' }),
     User.countDocuments({ status: 'pending' }),
     Car.countDocuments({ status: 'pending' }),
     User.countDocuments({ ratingCount: { $gt: 0 }, ratingAvg: { $lt: 3 } }),
@@ -27,7 +30,7 @@ router.get('/dashboard', wrap(async (req, res) => {
     Payment.aggregate([{ $match: { transferredAt: { $gte: monthStart } } }, { $group: { _id: null, s: { $sum: '$commission' } } }]),
     Review.find({ stars: { $lte: 2 } }).populate('author', 'name').populate('targetUser', 'name').sort('-createdAt').limit(5).lean(),
   ]);
-  res.json({ pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, monthCommission: fee[0]?.s || 0, recentReviews });
+  res.json({ pendingSettlements, pendingUsers, pendingCars, lowRated, renters, companies, cars, activeRentals, monthCommission: fee[0]?.s || 0, recentReviews });
 }));
 
 router.get('/verifications', wrap(async (req, res) => {
@@ -74,6 +77,27 @@ router.post('/verifications/:id', wrap(async (req, res) => {
     body: decision === 'approve' ? 'صار فيك تستخدم كل خدمات Redrive.' : `السبب: ${reason}. عدّل وثائقك وابعتها من جديد.`,
   });
   res.json({ user: user.toPublic() });
+}));
+
+// Monthly settlements: pending ones wait for the bank transfer; the admin confirms each with its reference.
+router.get('/settlements', wrap(async (req, res) => {
+  await createMonthlySettlements(); // make sure last month's are there even if the job has not run yet
+  const status = req.query.status === 'paid' ? 'paid' : 'pending';
+  const settlements = await Settlement.find({ status }).populate('company', 'name email company.iban company.ibanRequest')
+    .sort(status === 'paid' ? '-paidAt' : 'period').limit(200).lean();
+  res.json({ settlements });
+}));
+
+router.post('/settlements/:id/paid', wrap(async (req, res) => {
+  const reference = String(req.body?.reference || '').trim();
+  if (!reference) throw httpError(400, 'اكتب رقم مرجع التحويل');
+  if (reference.length > 60) throw httpError(400, 'رقم المرجع طويل');
+  const settlement = await Settlement.findOne({ _id: req.params.id, status: 'pending' });
+  if (!settlement) throw httpError(404, 'التسوية مش موجودة أو انحوّلت قبل');
+  const company = await User.findById(settlement.company).select('company.iban');
+  if (!company?.company?.iban) throw httpError(409, 'الشركة ما عندها IBAN معتمد');
+  await markSettlementPaid(settlement, { reference, admin: req.user._id, iban: company.company.iban });
+  res.json({ settlement });
 }));
 
 router.get('/cars', wrap(async (req, res) => {

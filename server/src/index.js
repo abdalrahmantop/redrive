@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import { config, rules } from './config.js';
 import Car from './models/Car.js';
 import Payment from './models/Payment.js';
+import Settlement from './models/Settlement.js';
 import VerificationCode from './models/VerificationCode.js';
 import { connectDb } from './services/db.js';
 import { setIo } from './services/notify.js';
@@ -50,7 +51,7 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/policies', (req, res) => {
   const keys = ['responseHours', 'freeCancelHoursAfterAccept', 'freeCancelMinHoursBeforePickup', 'shortNoticeHours', 'shortNoticeFreeHours',
     'cancelFeeTiers', 'checkoutLockMinutes', 'autoCompleteHours', 'commissionRate', 'termsVersion',
-    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm'];
+    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm', 'reviewDays'];
   res.json(Object.fromEntries(keys.map((k) => [k, rules[k]])));
 });
 
@@ -91,6 +92,7 @@ if (inMemory) {
 // Cars got a GeoJSON point (near-me search) and a unique normalized plate; fill them on older cars first.
 await Car.backfillDerived().catch((err) => console.error('[db] car backfill:', err.message));
 await Car.syncIndexes().catch((err) => console.error('[db] car indexes:', err.message));
+await Settlement.syncIndexes().catch((err) => console.error('[db] settlement indexes:', err.message));
 
 // The report calls it "Not Picked Up"; older databases used no_show.
 await Rental.updateMany({ status: 'no_show' }, { $set: { status: 'not_picked_up' } }).catch((err) => console.error('[db] status rename:', err.message));

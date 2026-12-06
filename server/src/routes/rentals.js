@@ -245,6 +245,8 @@ async function updateRating(model, id, filter) {
 router.post('/:id/review', wrap(async (req, res) => {
   const rental = await loadRental(req);
   if (rental.status !== 'completed') throw httpError(409, 'بتقدر تقيّم بعد ما تخلص الرحلة');
+  const doneAt = rental.returnConfirmedAt || rental.updatedAt;
+  if (Date.now() > new Date(doneAt).getTime() + rules.reviewDays * 86400000) throw httpError(409, `فات وقت التقييم: بتقدر تقيّم خلال ${rules.reviewDays} يوم من نهاية الرحلة`);
   const valid = (n) => Number.isInteger(Number(n)) && n >= 1 && n <= 5;
   if (req.user.role === 'renter') {
     if (rental.renterReviewed) throw httpError(409, 'قيّمت هالرحلة قبل');

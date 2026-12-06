@@ -4,6 +4,9 @@ import { useAuth } from '../auth.jsx';
 import { ErrorBox, Field, Modal, StarInput } from './ui.jsx';
 import { carName, money } from '../labels.js';
 
+// Reviews are open for 14 days after the rental is completed (same rule as the API).
+export const REVIEW_DAYS = 14;
+export const reviewOpen = (r) => r.status === 'completed' && Date.now() <= new Date(r.returnConfirmedAt || r.updatedAt).getTime() + REVIEW_DAYS * 86400000;
 export const canRenterCancel = (r) => r.status === 'pending' || (r.status === 'confirmed' && new Date(r.startDate) > new Date());
 
 // `terms` come from the API (GET /rentals/:id), so the amounts match what the server will charge.

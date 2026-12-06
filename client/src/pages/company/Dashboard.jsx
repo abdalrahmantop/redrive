@@ -13,7 +13,6 @@ export default function Dashboard() {
   if (error) return <ErrorBox error={error} />;
   const count = (s) => data.cars.find((c) => c._id === s)?.n || 0;
   const max = Math.max(1, ...data.monthly.map((m) => m.net));
-  const net = data.monthly.reduce((s, m) => s + m.net, 0);
   const waiting = count('pending');
 
   return (
@@ -26,7 +25,9 @@ export default function Dashboard() {
         <StatTile icon="car" label="سيارات معروضة" value={count('available')} to="/company/cars" />
         <StatTile icon="key" label="مؤجّرة هلأ" value={data.rentedNow} tone="good" to="/company/rentals" />
         <StatTile icon="clock" label="بانتظار اعتماد الإدارة" value={waiting} tone={waiting ? 'warn' : ''} />
-        <StatTile icon="chart" label="صافي الأرباح (6 شهور)" value={money(net)} to="/company/finance" />
+        <StatTile icon="check" label="إيجارات مكتملة" value={data.completed} to="/company/rentals" />
+        <StatTile icon="star" label="متوسط تقييم السيارات" value={data.carRatingCount ? `★ ${data.carRatingAvg}` : '—'} sub={data.carRatingCount ? `${data.carRatingCount} تقييم` : 'لسا ما في تقييمات'} />
+        <StatTile icon="chart" label="إجمالي صافي الأرباح" value={money(data.totalNet)} to="/company/finance" />
       </div>
 
       <div className="dash-grid">

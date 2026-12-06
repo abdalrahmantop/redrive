@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { useAuth, useLiveRefresh } from '../../auth.jsx';
 import { PageTitle } from '../../components/Layout.jsx';
 import { CarImage, ErrorBox, Field, Icon, Loading, Modal, RenterStars, StarInput, StatusBadge, useLoad } from '../../components/ui.jsx';
+import { REVIEW_DAYS, reviewOpen } from '../../components/RentalActions.jsx';
 import { RENTAL_STATUS, ageOf, carName, daysWord, fmtDateTime, initial, localStamp, money } from '../../labels.js';
 
 export default function RentalDetail() {
@@ -66,7 +67,7 @@ export default function RentalDetail() {
           {r.status === 'completed' && (
             <section className="panel" aria-labelledby="rate-title">
               <h2 id="rate-title" className="panel-title"><span className="ic-tile sm"><Icon name="star" size={16} /></span>كيف كان الزبون؟</h2>
-              {r.companyReviewed ? <div className="alert green">قيّمت الزبون، والتقييم انضاف لملفه.</div> : (
+              {r.companyReviewed ? <div className="alert green">قيّمت الزبون، والتقييم انضاف لملفه.</div> : !reviewOpen(r) ? <div className="alert">فات وقت التقييم ({REVIEW_DAYS} يوم من نهاية الرحلة).</div> : (
                 <>
                   <StarInput value={stars} onChange={setStars} label="تقييم الزبون" />
                   <Field label="تعليقك (بيشوفه باقي الشركات بملف الزبون)"><textarea className="input" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>

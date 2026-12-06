@@ -5,6 +5,8 @@ import Car from '../models/Car.js';
 import Payment from '../models/Payment.js';
 import Review from '../models/Review.js';
 import User from '../models/User.js';
+import Settlement from '../models/Settlement.js';
+import { TIMEZONE } from '../services/hours.js';
 import { auth, requireRole } from '../middleware/auth.js';
 import { wrap, httpError } from '../middleware/error.js';
 
@@ -27,26 +29,61 @@ router.get('/dashboard', wrap(async (req, res) => {
     }).populate('renter', 'name').populate('car', 'brand model').lean(),
     Payment.aggregate([
       { $match: { company: id, transferredAt: { $gte: new Date(Date.now() - 180 * 86400000) } } },
-      { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$transferredAt' } }, net: { $sum: '$transferAmount' } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$transferredAt', timezone: TIMEZONE } }, net: { $sum: '$transferAmount' } } },
       { $sort: { _id: 1 } },
     ]),
   ]);
-  const rentedNow = await Rental.countDocuments({ company: id, status: 'active' });
-  res.json({ pending, cars, today, monthly: monthAgg, rentedNow });
+  const [rentedNow, completed, carRating, earned] = await Promise.all([
+    Rental.countDocuments({ company: id, status: 'active' }),
+    Rental.countDocuments({ company: id, status: 'completed' }),
+    // Average car rating, weighted by the number of reviews of each car.
+    Car.aggregate([{ $match: { company: id, status: { $ne: 'deleted' }, ratingCount: { $gt: 0 } } },
+      { $group: { _id: null, sum: { $sum: { $multiply: ['$ratingAvg', '$ratingCount'] } }, n: { $sum: '$ratingCount' } } }]),
+    Payment.aggregate([{ $match: { company: id, transferAmount: { $gt: 0 } } }, { $group: { _id: null, net: { $sum: '$transferAmount' } } }]),
+  ]);
+  res.json({
+    pending, cars, today, monthly: monthAgg, rentedNow, completed,
+    carRatingAvg: carRating[0]?.n ? Math.round((carRating[0].sum / carRating[0].n) * 10) / 10 : 0,
+    carRatingCount: carRating[0]?.n || 0,
+    totalNet: Math.round((earned[0]?.net || 0) * 100) / 100,
+  });
 }));
 
+const r2 = (n) => Math.round(n * 100) / 100;
+// Sums released payments per day or month (Palestine time): gross kept, commission, net for the company.
+const breakdown = (company, format, since) => Payment.aggregate([
+  { $match: { company, transferredAt: { $gte: since }, status: { $in: ['transferred', 'partially_refunded'] } } },
+  { $group: {
+    _id: { $dateToString: { format, date: '$transferredAt', timezone: TIMEZONE } },
+    gross: { $sum: { $subtract: ['$amount', '$refundAmount'] } }, fee: { $sum: '$commission' }, net: { $sum: '$transferAmount' }, n: { $sum: 1 },
+  } },
+  { $sort: { _id: -1 } },
+]);
+
 router.get('/finance', wrap(async (req, res) => {
-  const payments = await Payment.find({ company: req.user._id, status: { $in: ['held', 'transferred', 'partially_refunded'] } })
-    .populate({ path: 'rental', select: 'code status startDate', populate: { path: 'car', select: 'brand model' } })
-    .sort('-createdAt').lean();
+  const id = req.user._id;
+  const [payments, daily, monthly, settlements, accruing] = await Promise.all([
+    Payment.find({ company: id, status: { $in: ['held', 'transferred', 'partially_refunded'] } })
+      .populate({ path: 'rental', select: 'code status startDate', populate: { path: 'car', select: 'brand model' } })
+      .sort('-createdAt').lean(),
+    breakdown(id, '%Y-%m-%d', new Date(Date.now() - 31 * 86400000)),
+    breakdown(id, '%Y-%m', new Date(Date.now() - 366 * 86400000)),
+    Settlement.find({ company: id }).sort('-period -createdAt').lean(),
+    Payment.aggregate([{ $match: { company: id, payoutStatus: 'due', settlement: null } }, { $group: { _id: null, s: { $sum: '$transferAmount' }, n: { $sum: 1 } } }]),
+  ]);
   const done = payments.filter((p) => p.status !== 'held');
   const totals = {
-    gross: done.reduce((s, p) => s + p.amount - p.refundAmount, 0),
-    fee: done.reduce((s, p) => s + p.commission, 0),
-    net: done.reduce((s, p) => s + p.transferAmount, 0),
+    gross: r2(done.reduce((s, p) => s + p.amount - p.refundAmount, 0)),
+    fee: r2(done.reduce((s, p) => s + p.commission, 0)),
+    net: r2(done.reduce((s, p) => s + p.transferAmount, 0)),
   };
-  totals.avg = done.length ? Math.round(totals.net / done.length) : 0;
-  res.json({ payments, totals });
+  totals.avg = done.length ? r2(totals.net / done.length) : 0;
+  const payouts = {
+    accruing: r2(accruing[0]?.s || 0), // released this month, settled at the start of next month
+    awaiting: r2(settlements.filter((x) => x.status === 'pending').reduce((s, x) => s + x.amount, 0)),
+    paid: r2(settlements.filter((x) => x.status === 'paid').reduce((s, x) => s + x.amount, 0)),
+  };
+  res.json({ payments, totals, daily, monthly, settlements, payouts, iban: req.user.company?.iban || null });
 }));
 
 // Renter profile shown to the company before deciding on a request

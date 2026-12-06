@@ -34,7 +34,8 @@ export const rules = {
   cancelFeeTiers: [{ days: 14, rate: 0.10 }, { days: 7, rate: 0.25 }, { days: 2, rate: 0.50 }, { days: 0, rate: 0.75 }],
   checkoutLockMinutes: 30, // a car is held for one renter while they pay
   autoCompleteHours: 24, // an active rental completes on its own this long after the return time
-  pickupReminderHours: 2, // second reminder when the car was not picked up yet
+  pickupReminderHours: 2,
+  reviewDays: 14, // both sides can review a completed rental for this many days // second reminder when the car was not picked up yet
   termsVersion: '2026-12', // bump when the rental terms text changes
 
   maxFailedLogins: 5,

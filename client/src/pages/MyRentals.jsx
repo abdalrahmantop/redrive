@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useLiveRefresh } from '../auth.jsx';
-import { CancelModal, RenterReviewModal, canRenterCancel } from '../components/RentalActions.jsx';
+import { CancelModal, RenterReviewModal, canRenterCancel, reviewOpen } from '../components/RentalActions.jsx';
 import { CarImage, Empty, ErrorBox, Icon, Loading, PageHead, StatusBadge, useLoad } from '../components/ui.jsx';
 import { RENTAL_STATUS, carName, daysWord, fmtDateTime, money } from '../labels.js';
 
@@ -61,7 +61,7 @@ export default function MyRentals() {
                 <div className="rr-actions">
                   <Link className="btn secondary sm" to={`/rentals/${r._id}`}>التفاصيل</Link>
                   {canRenterCancel(r) && <button type="button" className="btn danger outline sm" onClick={() => setCancel(r)}>إلغاء الحجز</button>}
-                  {r.status === 'completed' && !r.renterReviewed && <button type="button" className="btn sm" onClick={() => setReview(r)}>قيّم الرحلة</button>}
+                  {reviewOpen(r) && !r.renterReviewed && <button type="button" className="btn sm" onClick={() => setReview(r)}>قيّم الرحلة</button>}
                   {r.renterReviewed && <span className="badge green"><Icon name="check" size={14} />قيّمتها</span>}
                 </div>
               </article>
