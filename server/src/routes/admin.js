@@ -148,18 +148,20 @@ async function sendPasswordSetup(user) {
   user.passwordSetup = { tokenHash: crypto.createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + rules.passwordSetupHours * 3600000) };
   await user.save();
   const link = `${config.clientUrl}/set-password?token=${token}`;
-  await sendEmail(user.email, 'حسابك على Redrive', `انعملك حساب على Redrive. عيّن كلمة المرور من هالرابط (صالح ${rules.passwordSetupHours} ساعة ولمرة وحدة): ${link}`);
+  await sendEmail(user.email, 'حسابك على Redrive', `انعملك حساب على Redrive. عيّن كلمة المرور من هالرابط (صالح ${rules.passwordSetupHours} ساعة ولمرة وحدة): ${link}${user.role === 'admin' ? '' : '\n\nبعد ما تدخل، ارفع وثائقك عشان الإدارة توثّق حسابك وتقدر تستعمل المنصة.'}`);
   return link;
 }
 
-// Accounts created by the admin are verified directly (SR-27), with a link to set the password.
+// Accounts created by the admin (SR-27): email and phone count as confirmed because the admin entered them.
+// Admin accounts are verified directly; renters and companies stay unverified until they upload their
+// documents (companies also their branch details and IBAN), then wait as pending for the admin (SR-27.3).
 router.post('/users', wrap(async (req, res) => {
   const { name, email, phone, role } = req.body;
   if (!['renter', 'company', 'admin'].includes(role)) throw httpError(400, 'نوع الحساب غير صحيح');
   if (!String(name || '').trim() || !String(email || '').trim() || !String(phone || '').trim()) throw httpError(400, 'الاسم والإيميل والجوال مطلوبين');
   const user = await User.create({
     name: String(name).trim(), email: String(email).trim().toLowerCase(), phone: String(phone).trim(), role,
-    status: 'verified', emailVerified: true, phoneVerified: true,
+    status: role === 'admin' ? 'verified' : 'unverified', emailVerified: true, phoneVerified: true,
     passwordHash: await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10),
   });
   const link = await sendPasswordSetup(user);

@@ -53,7 +53,7 @@ Sandbox card: any number like `4242 4242 4242 4242`; numbers ending in `0002` ar
 - Commission 10%. Company earnings are grouped monthly; the admin transfers them to the company IBAN and records the reference. IBAN changes need admin approval.
 - Renter and company rate each other within 14 days of the trip end.
 - Every notification is in-app (real time) and by email. Reminders 24 hours before pick-up and return, at pick-up, 2 hours after a missed pick-up, and at return.
-- Accounts created by the admin are verified and get a one-time 48-hour link to set the password. Blocking cancels the account's pending and confirmed rentals with a full refund.
+- Accounts created by the admin get a one-time 48-hour link to set the password. Admin accounts are verified at once; renter and company accounts have email and phone marked confirmed but stay unverified until they upload their documents (companies also branch details and IBAN) and the admin approves them. Blocking cancels the account's pending and confirmed rentals with a full refund.
 - Reports (general, car, account) go to the admin, who reviews them and replies.
 - Rental contract is signed at the company office.
 

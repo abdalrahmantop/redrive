@@ -32,7 +32,7 @@ export default function Users() {
     e.preventDefault(); setAddError(''); setSaving(true);
     try {
       const r = await api('/admin/users', { method: 'POST', body: { name: nu.name.trim(), email: nu.email.trim(), phone: `${nu.prefix}${nu.phone.replace(/^0/, '').replace(/\s/g, '')}`, role: nu.role } });
-      setToast('انعمل الحساب موثّق، وانبعتله رابط يعيّن منه كلمة المرور'); setDevLink(r.devLink || '');
+      setToast(nu.role === 'admin' ? 'انعمل حساب الأدمن موثّق، وانبعتله رابط يعيّن منه كلمة المرور' : 'انعمل الحساب، وانبعتله رابط يعيّن منه كلمة المرور. بيتوثّق بعد ما يرفع وثائقه وتوافق عليها'); setDevLink(r.devLink || '');
       setAdding(false); setNu({ name: '', email: '', prefix: '+970', phone: '', role: 'renter' }); reload();
     } catch (err) { setAddError(err.message); } finally { setSaving(false); }
   };
@@ -128,7 +128,7 @@ export default function Users() {
                 <option value="renter">مستأجر</option><option value="company">شركة تأجير</option><option value="admin">أدمن</option>
               </select>
             </Field>
-            <span className="muted small">الحساب بيكون موثّق مباشرة. بيوصله إيميل فيه رابط يعيّن منه كلمة المرور، صالح 48 ساعة ولمرة وحدة.</span>
+            <span className="muted small">{nu.role === 'admin' ? 'حساب الأدمن بيكون موثّق مباشرة.' : 'الإيميل والجوال بيتعلّموا مؤكدين. الحساب بيضل غير موثّق لحد ما يرفع وثائقه (والشركة بيانات المقر والـ IBAN)، وبعدها بيستنى موافقتك.'} بيوصله إيميل فيه رابط يعيّن منه كلمة المرور، صالح 48 ساعة ولمرة وحدة.</span>
             <div className="row">
               <button type="submit" className="btn" disabled={saving}>{saving ? 'عم ننشئ الحساب…' : 'أنشئ الحساب'}</button>
               <button type="button" className="btn secondary" onClick={() => setAdding(false)}>تراجع</button>

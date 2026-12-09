@@ -21,7 +21,7 @@ export default function SetPassword() {
   };
 
   return (
-    <AuthShell labelledBy="setpw-title" title="أهلاً فيك على Redrive" text="الإدارة عملتلك حساب موثّق. ضايل بس تعيّن كلمة المرور.">
+    <AuthShell labelledBy="setpw-title" title="أهلاً فيك على Redrive" text="الإدارة عملتلك حساب. عيّن كلمة المرور، وبعدها ارفع وثائقك عشان يتوثّق حسابك.">
       <div className="auth-head">
         <h1 id="setpw-title">{done ? 'انحفظت كلمة المرور' : 'عيّن كلمة المرور'}</h1>
         <p>{done ? 'صار فيك تسجّل دخولك.' : 'الرابط صالح لمرة وحدة. إذا انتهى، اطلب من الإدارة رابط جديد.'}</p>
