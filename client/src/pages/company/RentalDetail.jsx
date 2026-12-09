@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth, useLiveRefresh } from '../../auth.jsx';
@@ -17,12 +17,21 @@ export default function RentalDetail() {
   const [comment, setComment] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [returnedAt, setReturnedAt] = useState(() => localStamp(Date.now()));
+  // The pick-up button shows from the pick-up time (SR-22.1): re-render when that time comes.
+  const [, setTick] = useState(0);
+  const startMs = data?.rental?.status === 'confirmed' ? new Date(data.rental.startDate).getTime() : 0;
+  useEffect(() => {
+    const wait = startMs - Date.now();
+    if (!startMs || wait <= 0 || wait > 864e5) return undefined;
+    const t = setTimeout(() => setTick((n) => n + 1), wait + 500);
+    return () => clearTimeout(t);
+  }, [startMs]);
   if (loading) return <Loading />;
   if (loadError) return <ErrorBox error={loadError} />;
   const { rental: r, payment, commissionRate } = data;
   const now = Date.now();
   const start = new Date(r.startDate).getTime();
-  const canPickup = r.status === 'confirmed' && now >= start - 2 * 3600000;
+  const canPickup = r.status === 'confirmed' && now >= start;
 
   const act = async (action, body, msg) => {
     setError('');
@@ -48,10 +57,10 @@ export default function RentalDetail() {
                 <li><Icon name="card" size={18} /><span>لما تأكد الاستلام، المبلغ ناقص عمولة المنصة بينضاف لمستحقاتك، وبيتحوّل لحسابك بالتسوية الشهرية.</span></li>
               </ul>
               <div className="row">
-                <button type="button" className="btn" disabled={!canPickup} onClick={() => act('pickup', null, 'تأكد الاستلام، والمبلغ انضاف لمستحقاتك')}><Icon name="check" size={18} />أكّد إنه الزبون استلم السيارة</button>
+                {canPickup && <button type="button" className="btn" onClick={() => act('pickup', null, 'تأكد الاستلام، والمبلغ انضاف لمستحقاتك')}><Icon name="check" size={18} />أكّد إنه الزبون استلم السيارة</button>}
                 <button type="button" className="btn ghost" onClick={() => setConfirmCancel(true)}>إلغاء الحجز</button>
               </div>
-              <span className="muted small">{!canPickup ? 'زر الاستلام بيتفعّل قبل الموعد بساعتين. ' : ''}إذا ما استلم الزبون لحد نهاية فترة الإيجار ({fmtDateTime(r.endDate)})، الحجز بيصير "ما انستلم" تلقائياً والمبلغ ناقص العمولة بينضاف لمستحقاتك.</span>
+              <span className="muted small">{!canPickup ? `زر تأكيد الاستلام بيظهر من موعد الاستلام (${fmtDateTime(r.startDate)}). ` : ''}إذا ما استلم الزبون لحد نهاية فترة الإيجار ({fmtDateTime(r.endDate)})، الحجز بيصير "ما انستلم" تلقائياً والمبلغ ناقص العمولة بينضاف لمستحقاتك.</span>
             </section>
           )}
           {r.status === 'active' && (

@@ -212,7 +212,8 @@ router.post('/:id/cancel', wrap(async (req, res) => {
 router.post('/:id/pickup', requireRole('company'), wrap(async (req, res) => {
   const rental = await loadRental(req, ['company']);
   if (rental.status !== 'confirmed') throw httpError(409, 'الحجز مش مؤكد');
-  if (Date.now() < rental.startDate.getTime() - 2 * 3600000) throw httpError(409, 'لسا ما إجا موعد الاستلام');
+  // Hand-over only from the pick-up time on (SR-22.1), no earlier.
+  if (Date.now() < rental.startDate.getTime()) throw httpError(409, `لسا ما إجا موعد الاستلام (${fmtTime(rental.startDate)})`);
   if (Date.now() > rental.endDate.getTime()) throw httpError(409, 'انتهت فترة الإيجار بدون استلام');
   rental.status = 'active';
   rental.pickupConfirmedAt = new Date();
