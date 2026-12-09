@@ -7,7 +7,7 @@ import AuthShell from '../components/AuthShell.jsx';
 import LocationField, { locationError } from '../components/LocationField.jsx';
 import { homeFor } from './Login.jsx';
 import { usePolicies } from '../components/Policies.jsx';
-import { CITIES, DEFAULT_HOURS, DOC_LABEL, minutesWord } from '../labels.js';
+import { CITIES, DEFAULT_HOURS, DOC_LABEL, birthDateError, latestBirthDate, minutesWord } from '../labels.js';
 import { HoursEditor } from '../components/Hours.jsx';
 
 const DOCS = { renter: ['nationalId', 'drivingLicense'], company: ['commercialRegister', 'companyLicense'] };
@@ -25,7 +25,7 @@ export default function Register() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user, login, setUser } = useAuth();
-  const { otpMinutes, resendCooldownSeconds } = usePolicies();
+  const { otpMinutes, resendCooldownSeconds, minRenterAge = 18 } = usePolicies();
   const [step, setStep] = useState('info');
   const [role, setRole] = useState(params.get('role') === 'company' ? 'company' : 'renter');
   const [f, setF] = useState({ name: '', email: '', prefix: '+970', phone: '', password: '', password2: '', city: 'ramallah', dateOfBirth: '', gender: '' });
@@ -65,6 +65,11 @@ export default function Register() {
 
   const submitInfo = run(async () => {
     if (f.password !== f.password2) throw new Error('كلمتين المرور مش متطابقات');
+    if (!isCompany) {
+      const ageError = birthDateError(f.dateOfBirth, minRenterAge);
+      if (ageError) throw new Error(ageError);
+      if (!f.gender) throw new Error('اختار الجنس');
+    }
     const r = await api('/auth/register', {
       method: 'POST',
       body: { role, name: f.name, email: f.email, phone: `${f.prefix}${f.phone.replace(/^0/, '').replace(/\s/g, '')}`, password: f.password, city: f.city, dateOfBirth: f.dateOfBirth || undefined, gender: f.gender || undefined },
@@ -150,7 +155,13 @@ export default function Register() {
           <Field label="المدينة"><select className="input" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{Object.entries(CITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           {!isCompany && (
             <div className="form-grid">
-              <Field label="تاريخ الميلاد"><input className="input" type="date" required value={f.dateOfBirth} onChange={(e) => setF({ ...f, dateOfBirth: e.target.value })} /></Field>
+              <Field label="تاريخ الميلاد" hint={`لازم يكون عمرك ${minRenterAge} سنة أو أكثر.`} error={f.dateOfBirth ? birthDateError(f.dateOfBirth, minRenterAge) : ''}>
+                <input
+                  className="input" type="date" required max={latestBirthDate(minRenterAge)} value={f.dateOfBirth}
+                  onChange={(e) => { e.target.setCustomValidity(''); setF({ ...f, dateOfBirth: e.target.value }); }}
+                  onInvalid={(e) => e.target.setCustomValidity(birthDateError(e.target.value, minRenterAge) || '')}
+                />
+              </Field>
               <Field label="الجنس"><select className="input" required value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">اختار</option><option value="male">ذكر</option><option value="female">أنثى</option></select></Field>
             </div>
           )}

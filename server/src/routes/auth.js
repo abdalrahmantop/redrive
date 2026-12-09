@@ -11,6 +11,7 @@ import { wrap, httpError } from '../middleware/error.js';
 import { sendEmail, sendSms, notifyAdmins } from '../services/notify.js';
 import { config, rules } from '../config.js';
 import { parseHours } from '../services/hours.js';
+import { birthDateError } from '../services/age.js';
 
 const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -64,8 +65,15 @@ router.post('/register', wrap(async (req, res) => {
   if (!name?.trim() || !EMAIL_RE.test(email || '')) throw httpError(400, 'عبّي الاسم وإيميل صحيح');
   if (!PHONE_RE.test(phone || '')) throw httpError(400, 'رقم الجوال لازم يكون بصيغة +970 أو +972');
   if (!password || password.length < 8) throw httpError(400, 'كلمة المرور 8 أحرف على الأقل');
+  // Renters give their date of birth and gender, and must be at least 18 (SR-01.1, SR-01.9).
+  if (role === 'renter') {
+    const ageError = birthDateError(dateOfBirth);
+    if (ageError) throw httpError(400, ageError);
+    if (!['male', 'female'].includes(gender)) throw httpError(400, 'اختار الجنس');
+  }
   const user = await User.create({
-    role, name, email, phone, city, dateOfBirth, gender,
+    role, name, email, phone, city,
+    ...(role === 'renter' && { dateOfBirth: new Date(`${String(dateOfBirth).slice(0, 10)}T00:00:00Z`), gender }),
     passwordHash: await bcrypt.hash(password, 10),
   });
   const devCode = await issueCode(user, 'phone', { limit: false });

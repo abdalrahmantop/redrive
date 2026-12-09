@@ -40,6 +40,7 @@ export const rules = {
   pickupReminderHours: 2,
   reminderAheadHours: 24, // advance reminders before pick-up and return (SR-05.2, SR-05.4)
   passwordSetupHours: 48, // lifetime of the set-password link sent to accounts made by the admin
+  minRenterAge: 18, // renters younger than this cannot register (SR-01.9)
   reviewDays: 14, // both sides can review a completed rental for this many days // second reminder when the car was not picked up yet
   termsVersion: '2026-12', // bump when the rental terms text changes
 
@@ -59,6 +60,6 @@ export const rules = {
 export function publicPolicies() {
   const keys = ['responseHours', 'freeCancelHoursAfterAccept', 'freeCancelMinHoursBeforePickup', 'shortNoticeHours', 'shortNoticeFreeHours',
     'cancelFeeTiers', 'checkoutLockMinutes', 'autoCompleteHours', 'commissionRate', 'termsVersion',
-    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm', 'reviewDays'];
+    'otpMinutes', 'resetMinutes', 'resendCooldownSeconds', 'rentalGapHours', 'nearbyKm', 'reviewDays', 'minRenterAge'];
   return Object.fromEntries(keys.map((k) => [k, rules[k]]));
 }

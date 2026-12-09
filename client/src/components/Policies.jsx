@@ -8,7 +8,7 @@ const DEFAULTS = {
   responseHours: 3, freeCancelHoursAfterAccept: 24, freeCancelMinHoursBeforePickup: 24, shortNoticeHours: 48, shortNoticeFreeHours: 1,
   cancelFeeTiers: [{ days: 14, rate: 0.1 }, { days: 7, rate: 0.25 }, { days: 2, rate: 0.5 }, { days: 0, rate: 0.75 }],
   checkoutLockMinutes: 30, autoCompleteHours: 24, commissionRate: 0.1, termsVersion: '2026-12',
-  otpMinutes: 5, resetMinutes: 15, resendCooldownSeconds: 60, rentalGapHours: 2, nearbyKm: 20, reviewDays: 14,
+  otpMinutes: 5, resetMinutes: 15, resendCooldownSeconds: 60, rentalGapHours: 2, nearbyKm: 20, reviewDays: 14, minRenterAge: 18,
 };
 
 export function usePolicies() {

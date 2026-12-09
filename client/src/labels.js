@@ -113,3 +113,13 @@ export const REPORT_STATUS = {
 };
 export const REPORT_TYPE = { general: 'مشكلة عامة', car: 'مشكلة بإعلان سيارة', account: 'بلاغ عن حساب' };
 export const reportTarget = (r) => (r.car ? `${r.car.brand} ${r.car.model} ${r.car.year}` : r.targetUser ? r.targetUser.name : '');
+
+// Renter date of birth, same rule and messages as the API (server/src/services/age.js).
+export const todayStamp = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hebron' }); // YYYY-MM-DD
+export const latestBirthDate = (minAge = 18) => { const t = todayStamp(); return `${Number(t.slice(0, 4)) - minAge}${t.slice(4)}`; };
+export const birthDateError = (v, minAge = 18) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return 'اكتب تاريخ ميلادك';
+  if (v > todayStamp()) return 'تاريخ الميلاد ما بيصير يكون بالمستقبل';
+  if (v > latestBirthDate(minAge)) return `لازم يكون عمرك ${minAge} سنة أو أكثر عشان تسجّل كمستأجر`;
+  return null;
+};
