@@ -53,7 +53,7 @@ export default function CompanyProfile() {
           <div className="grid cards three">{cars.map((c) => <CarCard key={c._id} car={{ ...c, company }} />)}</div>
         )}
 
-        <div className="section-head" style={{ marginTop: 16 }}><div><span className="kicker">تقييمات المستأجرين</span><h2>شو حكوا عن {company.name}</h2></div></div>
+        <div className="section-head" style={{ marginTop: 16 }}><div><span className="kicker">تقييمات المستأجرين</span><h2>تقييمات {company.name}</h2></div></div>
         {reviews.length === 0 ? <span className="muted">لسا ما في تقييمات.</span> : (
           <div className="grid cards">
             {reviews.map((r) => (
@@ -62,7 +62,6 @@ export default function CompanyProfile() {
                   <span className="avatar">{r.author?.name?.[0]}</span>
                   <div className="col" style={{ gap: 0 }}><b>{r.author?.name}</b><span className="stars-row small" style={{ color: 'var(--star)' }} aria-label={`${r.stars} من 5`}>{'★'.repeat(r.stars)}</span></div>
                 </div>
-                <span>{r.comment}</span>
                 <span className="muted small">{fmtDate(r.createdAt)}</span>
               </div>
             ))}

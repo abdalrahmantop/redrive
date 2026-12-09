@@ -109,8 +109,8 @@ export async function seed() {
   await mk({ renter: layan._id, car: octavia, startDate: new Date(overdueEnd.getTime() - 2 * DAY), endDate: overdueEnd, status: 'active', acceptedAt: new Date(overdueEnd.getTime() - 3 * DAY), pickupConfirmedAt: new Date(overdueEnd.getTime() - 2 * DAY), termsAcceptedAt: new Date(overdueEnd.getTime() - 3 * DAY), termsVersion: '2026-11' }, 'transferred');
 
   await Review.create([
-    { rental: done._id, author: layan._id, targetType: 'company', targetUser: najma._id, stars: 5, comment: 'تعامل محترم، والسيارة كانت جاهزة ونظيفة قبل الموعد.' },
-    { rental: done._id, author: layan._id, targetType: 'car', car: corolla._id, stars: 5, comment: 'سيارة نظيفة وموفّرة.' },
+    { rental: done._id, author: layan._id, targetType: 'company', targetUser: najma._id, stars: 5 },
+    { rental: done._id, author: layan._id, targetType: 'car', car: corolla._id, stars: 5, comment: 'سيارة نظيفة وموفّرة، وكانت جاهزة قبل الموعد.' },
     { rental: done._id, author: najma._id, targetType: 'renter', targetUser: layan._id, stars: 5, comment: 'زبونة ملتزمة، والسيارة رجعت نظيفة.' },
   ]);
   await User.updateOne({ _id: najma._id }, { ratingAvg: 5, ratingCount: 1 });

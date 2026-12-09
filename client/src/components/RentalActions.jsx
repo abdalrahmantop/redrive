@@ -46,16 +46,19 @@ export function RenterReviewModal({ rental, onClose, onDone }) {
   const [error, setError] = useState('');
   const send = async () => {
     try {
-      await api(`/rentals/${rental._id}/review`, { method: 'POST', body: { companyStars, carStars, comment } });
+      await api(`/rentals/${rental._id}/review`, { method: 'POST', body: { companyStars, carStars, carComment: comment } });
       setToast('شكراً! انضاف تقييمك'); onDone();
     } catch (e) { setError(e.message); }
   };
   return (
     <Modal title="كيف كانت رحلتك؟" onClose={onClose}>
       <span className="muted small">{carName(rental.car)} · {rental.company?.name}. بتقدر تقيّم مرة وحدة بس.</span>
-      <Field label="قيّم الشركة"><StarInput value={companyStars} onChange={setCompanyStars} label="تقييم الشركة" /></Field>
-      <Field label="قيّم السيارة"><StarInput value={carStars} onChange={setCarStars} label="تقييم السيارة" /></Field>
-      <Field label="تعليقك" hint="تقييمك بيظهر بصفحة السيارة والشركة."><textarea className="input" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
+      <Field label={`قيّم الشركة (${rental.company?.name || 'الشركة'})`} hint="الشركة بتاخد نجوم بس، بدون تعليق."><StarInput value={companyStars} onChange={setCompanyStars} label="تقييم الشركة" /></Field>
+      <fieldset className="col" style={{ gap: 12, border: '1px solid var(--line-soft)', borderRadius: 14, padding: 12, margin: 0 }}>
+        <legend className="bold small" style={{ padding: '0 6px' }}>السيارة: {carName(rental.car)}</legend>
+        <Field label="قيّم السيارة"><StarInput value={carStars} onChange={setCarStars} label="تقييم السيارة" /></Field>
+        <Field label="تعليقك على السيارة (اختياري)" hint="التعليق عن السيارة، وبيظهر بصفحتها مع تقييمها."><textarea className="input" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="مثلاً: نظيفة، موفّرة بالبنزين، مريحة بالسفر" /></Field>
+      </fieldset>
       <ErrorBox error={error} />
       <div className="row"><button type="button" className="btn" disabled={!companyStars || !carStars} onClick={send}>أرسل التقييم</button><button type="button" className="btn secondary" onClick={onClose}>بعدين</button></div>
     </Modal>

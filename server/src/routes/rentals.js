@@ -251,10 +251,12 @@ router.post('/:id/review', wrap(async (req, res) => {
   const valid = (n) => Number.isInteger(Number(n)) && n >= 1 && n <= 5;
   if (req.user.role === 'renter') {
     if (rental.renterReviewed) throw httpError(409, 'قيّمت هالرحلة قبل');
-    const { companyStars, carStars, comment } = req.body;
+    // Stars for the company (SR-16.1); stars and the comment for the car, shown on its page (SR-16.2).
+    const { companyStars, carStars } = req.body;
+    const comment = String(req.body.carComment ?? req.body.comment ?? '').trim().slice(0, 1000) || undefined;
     if (!valid(companyStars) || !valid(carStars)) throw httpError(400, 'اختار النجوم أول');
     await Review.create([
-      { rental: rental._id, author: req.user._id, targetType: 'company', targetUser: rental.company, stars: companyStars, comment },
+      { rental: rental._id, author: req.user._id, targetType: 'company', targetUser: rental.company, stars: companyStars },
       { rental: rental._id, author: req.user._id, targetType: 'car', car: rental.car, stars: carStars, comment },
     ]);
     rental.renterReviewed = true;
