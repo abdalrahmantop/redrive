@@ -4,7 +4,18 @@ export const CITIES = {
 };
 export const FUEL = { petrol: 'بنزين', diesel: 'ديزل', hybrid: 'هايبرد', electric: 'كهربائية' };
 export const TRANSMISSION = { automatic: 'أوتوماتيك', manual: 'عادي' };
-export const BRANDS = ['Toyota', 'Hyundai', 'Kia', 'Ford', 'Nissan', 'Skoda', 'Volkswagen', 'Mercedes', 'BMW'];
+// Brands common on the Palestinian market (SR-17.1). A company picks "أخرى" to type any other brand.
+export const BRANDS = [
+  'Toyota', 'Hyundai', 'Kia', 'Volkswagen', 'Skoda', 'Seat', 'Ford', 'Nissan', 'Mitsubishi', 'Mazda', 'Honda', 'Suzuki',
+  'Chevrolet', 'Peugeot', 'Renault', 'Citroen', 'Opel', 'Fiat', 'Subaru', 'Isuzu', 'Jeep', 'Dacia',
+  'Chery', 'Geely', 'MG', 'BYD', 'Mercedes', 'BMW', 'Audi', 'Lexus', 'Volvo', 'Land Rover', 'Tesla',
+];
+export const OTHER_BRAND = '__other';
+// A typed brand that matches a listed one (any case) is stored as the listed spelling.
+export const canonicalBrand = (b) => {
+  const t = String(b || '').trim().replace(/\s+/g, ' ');
+  return BRANDS.find((x) => x.toLowerCase() === t.toLowerCase()) || t;
+};
 export const FEATURES = ['كاميرا خلفية', 'حساسات ركن', 'Apple CarPlay', 'بلوتوث', 'مثبّت سرعة', 'مكيّف للصف الخلفي', 'فتحة سقف', 'مقاعد جلد'];
 
 export const RENTAL_STATUS = {

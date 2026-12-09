@@ -7,7 +7,7 @@ import { PageTitle } from '../../components/Layout.jsx';
 import { ErrorBox, Field, Icon, Loading, StatusBadge } from '../../components/ui.jsx';
 import LocationField, { locationError } from '../../components/LocationField.jsx';
 import { bookedDays } from '../CarDetails.jsx';
-import { BRANDS, CAR_STATUS, CITIES, FEATURES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, isoDay, money, fmtDateTime } from '../../labels.js';
+import { BRANDS, OTHER_BRAND, canonicalBrand, CAR_STATUS, CITIES, FEATURES, FUEL, FUEL_POLICY, SMOKING_POLICY, TRANSMISSION, isoDay, money, fmtDateTime } from '../../labels.js';
 
 const EMPTY = {
   brand: '', model: '', year: '2023', transmission: 'automatic', fuel: 'petrol', seats: '5', city: 'ramallah',
@@ -37,6 +37,7 @@ export default function CarForm() {
   const navigate = useNavigate();
   const { user, setToast } = useAuth();
   const [f, setF] = useState({ ...EMPTY, city: user.city || 'ramallah', pickupAddress: user.company?.address || '' });
+  const [otherBrand, setOtherBrand] = useState(false); // "أخرى": the brand is typed
   const [blocked, setBlocked] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [car, setCar] = useState(null);
@@ -60,6 +61,7 @@ export default function CarForm() {
         availableFrom: isoDay(c.availableFrom), availableTo: isoDay(c.availableTo), features: c.features,
         additionalPolicies: { fuel: c.additionalPolicies?.fuel || '', smoking: c.additionalPolicies?.smoking || '', notes: c.additionalPolicies?.notes || '' },
       });
+      setOtherBrand(!BRANDS.includes(c.brand));
       setBlocked(c.blockedDates.map(isoDay));
       setLoc({ lat: c.pickupLocation?.lat ?? '', lng: c.pickupLocation?.lng ?? '' });
     }).catch((e) => setError(e.message)).finally(() => setLoading(false));
@@ -94,7 +96,7 @@ export default function CarForm() {
   const submit = async (e) => {
     e.preventDefault(); setError('');
     const missing = [];
-    if (!f.brand) missing.push('الماركة');
+    if (!f.brand.trim()) missing.push('الماركة');
     if (!f.model) missing.push('الموديل');
     if (!f.dailyPrice) missing.push('السعر اليومي');
     if (!f.plateNumber) missing.push('رقم اللوحة');
@@ -105,7 +107,7 @@ export default function CarForm() {
     if (locationError(loc)) return stop(locationError(loc));
     if (!isNew && car.photos.length - removed.length + files.photos.length < 1) return stop('لازم تضل صورة وحدة على الأقل للسيارة.');
     const fd = new FormData();
-    Object.entries(f).forEach(([k, v]) => fd.append(k, k === 'features' || k === 'additionalPolicies' ? JSON.stringify(v) : v));
+    Object.entries({ ...f, brand: canonicalBrand(f.brand) }).forEach(([k, v]) => fd.append(k, k === 'features' || k === 'additionalPolicies' ? JSON.stringify(v) : v));
     if (ai) fd.append('aiSuggestedPrice', ai.price);
     fd.append('blockedDates', JSON.stringify(blocked));
     // Always send the coordinates, so saving the form keeps (or clears) the car's place on the map.
@@ -132,7 +134,12 @@ export default function CarForm() {
         <section className="panel" aria-labelledby="info-title">
           <h2 id="info-title" className="panel-title"><span className="ic-tile sm"><Icon name="car" size={16} /></span>معلومات السيارة</h2>
           <div className="kv-grid">
-            <Field label="الماركة"><select className="input" value={f.brand} onChange={set('brand')}><option value="">اختار</option>{BRANDS.map((b) => <option key={b}>{b}</option>)}</select></Field>
+            <Field label="الماركة">
+              <select className="input" value={otherBrand ? OTHER_BRAND : f.brand} onChange={(e) => { const v = e.target.value; setOtherBrand(v === OTHER_BRAND); setF((x) => ({ ...x, brand: v === OTHER_BRAND ? '' : v })); }}>
+                <option value="">اختار</option>{BRANDS.map((b) => <option key={b}>{b}</option>)}<option value={OTHER_BRAND}>أخرى</option>
+              </select>
+            </Field>
+            {otherBrand && <Field label="اكتب الماركة"><input className="input" value={f.brand} onChange={set('brand')} onBlur={() => setF((x) => ({ ...x, brand: canonicalBrand(x.brand) }))} maxLength={30} placeholder="مثلاً Cupra" autoFocus /></Field>}
             <Field label="الموديل"><input className="input" value={f.model} onChange={set('model')} placeholder="مثلاً Tucson" /></Field>
             <Field label="سنة الصنع"><select className="input" value={f.year} onChange={set('year')}>{Array.from({ length: 12 }, (_, i) => 2026 - i).map((y) => <option key={y}>{y}</option>)}</select></Field>
             <Field label="ناقل الحركة"><select className="input" value={f.transmission} onChange={set('transmission')}>{Object.entries(TRANSMISSION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>

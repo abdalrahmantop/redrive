@@ -16,6 +16,7 @@ import { notifyAdmins } from '../services/notify.js';
 const router = Router();
 const companyFields = 'name ratingAvg ratingCount company.address company.location company.hours city status';
 
+const BRAND_RE = /^[\p{L}\p{N}][\p{L}\p{N} .'&-]{1,29}$/u;
 const escapeRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hasTime = (x) => /T\d{2}:\d{2}/.test(String(x || ''));
 const toRad = (x) => (x * Math.PI) / 180;
@@ -34,7 +35,7 @@ export async function searchCars(query, extra = {}, userId = null) {
   if (city) filter.city = city;
   if (transmission) filter.transmission = { $in: String(transmission).split(',') };
   if (fuel) filter.fuel = { $in: String(fuel).split(',') };
-  if (brand) filter.brand = brand;
+  if (brand) filter.brand = new RegExp(`^${escapeRe(String(brand).trim())}$`, 'i');
   if (model) filter.model = new RegExp(`^${escapeRe(model)}$`, 'i');
   if (seats) filter.seats = { $gte: Number(seats) };
   if (minYear) filter.year = { $gte: Number(minYear) };
@@ -168,7 +169,13 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
 
 function parseCarBody(body) {
   const out = {};
-  for (const k of ['brand', 'model', 'city', 'transmission', 'fuel', 'plateNumber']) if (body[k] !== undefined) out[k] = body[k];
+  for (const k of ['model', 'city', 'transmission', 'fuel', 'plateNumber']) if (body[k] !== undefined) out[k] = body[k];
+  // Any brand is accepted (the list on the form has an "Other" choice with a text field, SR-17.1).
+  if (body.brand !== undefined) {
+    const brand = String(body.brand).trim().replace(/\s+/g, ' ');
+    if (!BRAND_RE.test(brand)) throw httpError(400, 'اكتب اسم الماركة (2 لـ 30 حرف)');
+    out.brand = brand;
+  }
   for (const k of ['year', 'seats', 'dailyPrice', 'aiSuggestedPrice']) if (body[k] !== undefined && body[k] !== '') out[k] = Number(body[k]);
   if (body.availableFrom) out.availableFrom = new Date(body.availableFrom);
   if (body.availableTo) out.availableTo = new Date(body.availableTo);
