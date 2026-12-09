@@ -2,6 +2,13 @@ export const CITIES = {
   ramallah: 'رام الله والبيرة', nablus: 'نابلس', hebron: 'الخليل', bethlehem: 'بيت لحم', jenin: 'جنين',
   tulkarm: 'طولكرم', qalqilya: 'قلقيلية', jericho: 'أريحا', salfit: 'سلفيت', tubas: 'طوباس',
 };
+// City centres, where the map searches when a city is picked (SR-09).
+export const CITY_CENTERS = {
+  ramallah: { lat: 31.9038, lng: 35.2034 }, nablus: { lat: 32.2211, lng: 35.2544 }, hebron: { lat: 31.5326, lng: 35.0998 },
+  bethlehem: { lat: 31.7054, lng: 35.2024 }, jenin: { lat: 32.4597, lng: 35.3009 }, tulkarm: { lat: 32.3104, lng: 35.0286 },
+  qalqilya: { lat: 32.1896, lng: 34.9706 }, jericho: { lat: 31.8667, lng: 35.4500 }, salfit: { lat: 32.0833, lng: 35.1806 },
+  tubas: { lat: 32.3209, lng: 35.3699 },
+};
 export const FUEL = { petrol: 'بنزين', diesel: 'ديزل', hybrid: 'هايبرد', electric: 'كهربائية' };
 export const TRANSMISSION = { automatic: 'أوتوماتيك', manual: 'عادي' };
 // Brands common on the Palestinian market (SR-17.1). A company picks "أخرى" to type any other brand.

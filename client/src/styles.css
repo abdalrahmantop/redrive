@@ -999,3 +999,9 @@ img.avatar { object-fit: cover; padding: 0; }
 .avatar-link { display: inline-flex; border-radius: 50%; }
 .photo-edit { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; }
 .photo-edit input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* Map with pins and the car preview card on top of it (SR-09.6) */
+.map-wrap { position: relative; }
+.map-preview { position: absolute; inset-inline: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fff; border-radius: 16px; box-shadow: 0 8px 30px rgba(11, 31, 75, .18); max-height: 62%; overflow: auto; }
+.map-preview .map-car { background: #fff; }
+.map-preview .map-car b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

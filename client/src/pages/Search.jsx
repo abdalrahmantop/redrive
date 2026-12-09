@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api.js';
 import { CarCard, CarImage, Empty, ErrorBox, Icon, PageHead, SkeletonCards, Stars, useLoad } from '../components/ui.jsx';
 import MapView from '../components/MapView.jsx';
-import { BRANDS, CITIES, FUEL, HOURS, TRANSMISSION, initial, money, isoDay } from '../labels.js';
+import { BRANDS, CITIES, CITY_CENTERS, FUEL, HOURS, TRANSMISSION, money, isoDay } from '../labels.js';
+import { groupByLocation } from '../mapPins.js';
 import { usePolicies } from '../components/Policies.jsx';
 
 const FILTER_KEYS = ['minPrice', 'maxPrice', 'transmission', 'fuel', 'brand', 'model', 'minYear', 'seats'];
@@ -15,27 +16,46 @@ export default function Search() {
   const [params, setParams] = useSearchParams();
   const get = (k) => params.get(k) || '';
   const [view, setView] = useState(params.get('near') ? 'map' : 'list');
-  const [pos, setPos] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [pos, setPos] = useState(null); // where "near me" searches: the user's location, or Ramallah
+  const [me, setMe] = useState(null); // the user's real location, when they allowed it
+  const [area, setArea] = useState(null); // centre of the map search
+  const [recenter, setRecenter] = useState(0);
+  const [selected, setSelected] = useState(null); // key of the clicked pin
   const [showFilters, setShowFilters] = useState(false);
   const near = params.get('near') === '1';
+  const mapMode = view === 'map';
 
+  // Location permission (SR-09.1), asked for "near me" and for the map.
   useEffect(() => {
-    if (!near || pos) return;
-    navigator.geolocation?.getCurrentPosition(
-      (p) => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => setPos({ lat: 31.9038, lng: 35.2034 }), // fallback: Ramallah
+    if (!(near || mapMode) || pos) return;
+    const fallback = () => setPos(CITY_CENTERS.ramallah);
+    if (!navigator.geolocation) { queueMicrotask(fallback); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { const here = { lat: p.coords.latitude, lng: p.coords.longitude }; setMe(here); setPos(here); },
+      fallback,
+      { timeout: 10000 },
     );
-  }, [near, pos]);
+  }, [near, mapMode, pos]);
 
+  // The map searches around the chosen city, otherwise around the user (SR-09.2); moving the map moves it (SR-09.4).
+  const cityKey = near ? '' : get('city');
+  useEffect(() => {
+    if (!mapMode) return;
+    const next = CITY_CENTERS[cityKey] || pos;
+    if (!next) return;
+    setArea(next); setRecenter((r) => r + 1); setSelected(null);
+  }, [mapMode, cityKey, pos]);
+
+  const around = mapMode ? area : near ? pos : null;
   const query = useMemo(() => ({
-    city: near ? '' : get('city'), start: get('end') ? moment(get('start'), get('st')) : '', end: get('start') ? moment(get('end'), get('et')) : '',
+    city: near || mapMode ? '' : get('city'), start: get('end') ? moment(get('start'), get('st')) : '', end: get('start') ? moment(get('end'), get('et')) : '',
     minPrice: get('minPrice'), maxPrice: get('maxPrice'),
     transmission: get('transmission'), fuel: get('fuel'), brand: get('brand'), model: get('model'), seats: get('seats'), minYear: get('minYear'), q: get('q'),
-    sort: get('sort') || (near ? 'distance' : ''), ...(near && pos ? pos : {}),
-  }), [params, pos]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Near me: only cars within the platform radius (20 km) of the renter.
-  const { data, loading, error } = useLoad(() => (near && !pos ? new Promise(() => {}) : api(`/cars${near ? '/nearby' : ''}${qs(query)}`)), [JSON.stringify(query)]);
+    sort: get('sort') || (around ? 'distance' : ''), ...(around || {}),
+  }), [params, around, mapMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Near me and the map: only cars within the platform radius (20 km) of the point, with the same search and filters.
+  const waiting = (mapMode || near) && !around;
+  const { data, loading, error } = useLoad(() => (waiting ? new Promise(() => {}) : api(`/cars${mapMode || near ? '/nearby' : ''}${qs(query)}`)), [JSON.stringify(query), waiting]);
   const policies = usePolicies();
   // Car links carry the chosen dates and times, so the booking box starts filled.
   const carQuery = get('start') && get('end') ? `?${new URLSearchParams({ start: `${get('start')}T${get('st') || '10:00'}`, end: `${get('end')}T${get('et') || '10:00'}` })}` : '';
@@ -48,10 +68,10 @@ export default function Search() {
   }));
   // Every started 24 hours is a day, at least one.
   const days = get('start') && get('end') ? Math.max(1, Math.ceil((new Date(`${get('end')}T${get('et') || '10:00'}`) - new Date(`${get('start')}T${get('st') || '10:00'}`)) / 86400000)) : 0;
-  const onSelect = useCallback((g) => setSelected(g), []);
   const cars = data?.cars || [];
+  const pin = selected && groupByLocation(cars).find((g) => g.key === selected);
   const active = FILTER_KEYS.filter((k) => get(k)).length;
-  const title = near ? 'سيارات قريبة منك' : get('city') ? `سيارات متاحة في ${CITIES[get('city')]}` : 'كل السيارات المتاحة';
+  const title = mapMode ? 'السيارات على الخريطة' : near ? 'سيارات قريبة منك' : get('city') ? `سيارات متاحة في ${CITIES[get('city')]}` : 'كل السيارات المتاحة';
 
   return (
     <main>
@@ -138,7 +158,7 @@ export default function Search() {
                   <input className="input" type="search" placeholder="ابحث باسم السيارة" value={get('q')} onChange={(e) => set('q', e.target.value)} aria-label="ابحث باسم السيارة" />
                 </div>
                 <select className="input" value={get('sort')} onChange={(e) => set('sort', e.target.value)} aria-label="رتّب حسب">
-                  <option value="">الأنسب</option><option value="price">الأقل سعراً</option><option value="rating">الأعلى تقييماً</option>{near && <option value="distance">الأقرب لموقعي</option>}
+                  <option value="">الأنسب</option><option value="price">الأقل سعراً</option><option value="rating">الأعلى تقييماً</option>{(near || mapMode) && <option value="distance">الأقرب</option>}
                 </select>
                 <div className="segmented inline" role="group" aria-label="طريقة العرض">
                   <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={18} />قائمة</button>
@@ -148,34 +168,37 @@ export default function Search() {
             </div>
 
             <ErrorBox error={error} />
-            {view === 'map' && (
+            {mapMode && (
               <>
-                {near && <span className="muted small">بنعرض السيارات اللي ضمن {policies.nearbyKm || 20} كم من موقعك.</span>}
-                <MapView cars={cars} center={near ? pos : null} onSelectCompany={onSelect} />
-                {selected && (
-                  <div className="panel company-strip">
-                    <div className="row" style={{ gap: 12 }}>
-                      <span className="co-avatar">{initial(selected.company.name)}</span>
-                      <div className="col" style={{ gap: 2 }}>
-                        <b>{selected.company.name}</b>
-                        <span className="small muted"><Stars value={selected.company.ratingAvg} /> · {selected.cars.length} سيارات متاحة · من {money(Math.min(...selected.cars.map((c) => c.dailyPrice)))}/يوم</span>
+                <span className="muted small">
+                  بنعرض السيارات اللي ضمن {policies.nearbyKm || 20} كم من {CITY_CENTERS[cityKey] ? CITIES[cityKey] : me ? 'موقعك' : 'رام الله (ما وصلنا لموقعك)'}. حرّك الخريطة عشان تدوّر بمنطقة ثانية.
+                </span>
+                <MapView
+                  cars={cars} center={area} user={me} radiusKm={policies.nearbyKm || 20} recenterKey={recenter}
+                  selectedKey={pin?.key} onSelect={setSelected} onMove={setArea}
+                >
+                  {pin && (
+                    <div className="map-preview" role="dialog" aria-label={pin.count > 1 ? `${pin.count} سيارات بنفس الموقع` : `${pin.cars[0].brand} ${pin.cars[0].model}`}>
+                      <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                        <b className="small">{pin.count > 1 ? `${pin.count} سيارات بنفس الموقع` : pin.cars[0].pickupLocation?.address || ''}</b>
+                        <button type="button" className="btn ghost sm" onClick={() => setSelected(null)} aria-label="سكّر"><Icon name="close" size={16} /></button>
+                      </div>
+                      <div className="map-cars">
+                        {pin.cars.map((c) => (
+                          <Link key={c._id} to={`/cars/${c._id}${carQuery}`} className="map-car">
+                            <CarImage car={c} />
+                            <span className="col" style={{ gap: 2, minWidth: 0 }}>
+                              <b>{c.brand} {c.model} {c.year}</b>
+                              <span className="small muted">{c.company?.name}</span>
+                              <span className="small muted">{TRANSMISSION[c.transmission]} · <Stars value={c.ratingAvg} /></span>
+                              <b className="small">{money(c.dailyPrice)}/يوم</b>
+                            </span>
+                          </Link>
+                        ))}
                       </div>
                     </div>
-                    <Link className="btn secondary sm" to={`/companies/${selected.company._id}`}>صفحة الشركة</Link>
-                    <div className="map-cars" aria-label={`سيارات ${selected.company.name}`}>
-                      {selected.cars.map((c) => (
-                        <Link key={c._id} to={`/cars/${c._id}${carQuery}`} className="map-car">
-                          <CarImage car={c} />
-                          <span className="col" style={{ gap: 2 }}>
-                            <b>{c.brand} {c.model} {c.year}</b>
-                            <span className="small muted">{TRANSMISSION[c.transmission]} · <Stars value={c.ratingAvg} /></span>
-                            <b className="small">{money(c.dailyPrice)}/يوم</b>
-                          </span>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  )}
+                </MapView>
               </>
             )}
             {loading ? <SkeletonCards count={6} /> : cars.length === 0 ? (
