@@ -22,7 +22,7 @@ const codeMinutes = (channel) => (channel === 'reset' ? rules.resetMinutes : rul
 
 // Sends a new code on a channel. Resends wait resendCooldownSeconds and stop after maxCodesPerHour
 // (SMS credit and brute force); `limit: false` is for the first code of a step, sent by the system.
-async function issueCode(user, channel, { limit = true } = {}) {
+async function issueCode(user, channel, { limit = true, to } = {}) {
   const now = Date.now();
   const vc = await VerificationCode.findOne({ user: user._id, channel });
   const recent = (vc?.sends || []).filter((t) => now - t < HOUR);
@@ -40,10 +40,13 @@ async function issueCode(user, channel, { limit = true } = {}) {
       expiresAt: new Date(now + minutes * 60000),
       sends: [...recent, new Date(now)],
       purgeAt: new Date(now + HOUR),
+      target: to,
     },
     { upsert: true },
   );
-  if (channel === 'phone') await sendSms(user.phone, `كود التحقق من Redrive: ${code} (صالح ${minutes} دقايق)`);
+  if (channel === 'new_phone') await sendSms(to, `كود تأكيد رقم جوالك الجديد على Redrive: ${code} (صالح ${minutes} دقايق)`);
+  else if (channel === 'new_email') await sendEmail(to, 'تأكيد إيميلك الجديد على Redrive', `الكود: ${code} (صالح ${minutes} دقيقة)`);
+  else if (channel === 'phone') await sendSms(user.phone, `كود التحقق من Redrive: ${code} (صالح ${minutes} دقايق)`);
   else await sendEmail(user.email, 'كود التحقق من Redrive', `الكود: ${code} (صالح ${minutes} دقيقة)`);
   return config.showDevCodes ? code : undefined;
 }
@@ -54,9 +57,12 @@ async function checkCode(user, channel, code) {
   if (!vc?.codeHash || vc.expiresAt < new Date() || !(await bcrypt.compare(String(code || ''), vc.codeHash))) {
     throw httpError(400, 'الكود غلط أو انتهت صلاحيته');
   }
+  const { target } = vc;
   vc.codeHash = undefined;
   vc.expiresAt = undefined;
+  vc.target = undefined;
   await vc.save();
+  return target;
 }
 
 router.post('/register', wrap(async (req, res) => {
@@ -249,6 +255,45 @@ router.post('/me/photo', auth, upload.single('photo'), wrap(async (req, res) => 
   req.user.profileImage = fileUrl(req.file);
   await req.user.save();
   res.json({ user: req.user.toPublic() });
+}));
+
+// Change of email or phone from the profile (SR-04.2, SR-04.5): a code goes to the NEW address, with the
+// same rules as the other codes (valid 5 minutes, 60 seconds between codes, 5 per hour, used once).
+// The address changes only when the code is confirmed, and only if no other account uses it.
+const CONTACT = {
+  email: { channel: 'new_email', clean: (v) => String(v || '').trim().toLowerCase(), valid: (v) => EMAIL_RE.test(v), bad: 'اكتب إيميل صحيح', taken: 'الإيميل مستخدم بحساب ثاني', same: 'هذا إيميلك الحالي', flag: 'emailVerified' },
+  phone: { channel: 'new_phone', clean: (v) => String(v || '').replace(/[\s-]/g, ''), valid: (v) => PHONE_RE.test(v), bad: 'رقم الجوال لازم يكون بصيغة +970 أو +972', taken: 'رقم الجوال مستخدم بحساب ثاني', same: 'هذا رقمك الحالي', flag: 'phoneVerified' },
+};
+const contactKind = (field) => {
+  const kind = CONTACT[field];
+  if (!kind) throw httpError(400, 'اختار الإيميل أو الجوال');
+  return kind;
+};
+
+router.post('/change-contact', auth, wrap(async (req, res) => {
+  const kind = contactKind(req.body.field);
+  const value = kind.clean(req.body.value);
+  if (!kind.valid(value)) throw httpError(400, kind.bad);
+  if (value === req.user[req.body.field]) throw httpError(400, kind.same);
+  if (await User.exists({ [req.body.field]: value, _id: { $ne: req.user._id } })) throw httpError(409, kind.taken);
+  const devCode = await issueCode(req.user, kind.channel, { to: value });
+  res.json({ sentTo: value, devCode });
+}));
+
+router.post('/change-contact/confirm', auth, wrap(async (req, res) => {
+  const { field } = req.body;
+  const kind = contactKind(field);
+  const value = await checkCode(req.user, kind.channel, req.body.code);
+  if (!value) throw httpError(400, 'الكود غلط أو انتهت صلاحيته');
+  if (await User.exists({ [field]: value, _id: { $ne: req.user._id } })) throw httpError(409, kind.taken);
+  const old = req.user[field];
+  req.user[field] = value;
+  req.user[kind.flag] = true;
+  await req.user.save(); // the unique index still refuses a race with another account (409)
+  const what = field === 'email' ? 'الإيميل' : 'رقم الجوال';
+  if (field === 'email') await sendEmail(old, 'تغيّر إيميل حسابك على Redrive', `تغيّر إيميل حسابك لـ ${value}. إذا مش إنت اللي غيّرته، تواصل معنا فوراً.`);
+  else await sendEmail(req.user.email, 'تغيّر رقم جوالك على Redrive', `تغيّر رقم الجوال بحسابك من ${old} لـ ${value}. إذا مش إنت اللي غيّرته، تواصل معنا فوراً.`);
+  res.json({ user: req.user.toPublic(), message: `تغيّر ${what}` });
 }));
 
 router.post('/change-password', auth, wrap(async (req, res) => {

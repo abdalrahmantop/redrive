@@ -6,6 +6,7 @@ import { Avatar, ErrorBox, Field, Icon, StatusBadge } from '../components/ui.jsx
 import { CITIES, ROLE, USER_STATUS, companyHours, fmtDate } from '../labels.js';
 import { HoursEditor } from '../components/Hours.jsx';
 import LocationField, { locationError } from '../components/LocationField.jsx';
+import ChangeContact from '../components/ChangeContact.jsx';
 
 export default function Profile() {
   const { user, setUser, setToast } = useAuth();
@@ -18,6 +19,7 @@ export default function Profile() {
   const [pw, setPw] = useState({ current: '', next: '' });
   const [iban, setIban] = useState('');
   const [error, setError] = useState('');
+  const [changing, setChanging] = useState(null); // 'email' | 'phone'
 
   const save = async (e) => {
     e.preventDefault(); setError('');
@@ -75,12 +77,19 @@ export default function Profile() {
         </div>
       )}
       <ErrorBox error={error} />
+      {changing && <ChangeContact field={changing} onClose={() => setChanging(null)} />}
       <form className="panel" onSubmit={save} aria-labelledby="info-title">
         <h2 id="info-title" className="panel-title"><span className="ic-tile sm"><Icon name={isCompany ? 'building' : 'user'} size={16} /></span>{isCompany ? 'معلومات الشركة' : 'معلوماتك'}</h2>
         <Field label={isCompany ? 'اسم الشركة' : 'الاسم الكامل'}><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <div className="form-grid">
-          <Field label="البريد الإلكتروني" hint="لتغيير الإيميل أو الجوال تواصل مع الدعم."><input className="input ltr" value={user.email} disabled /></Field>
-          <Field label="الجوال"><input className="input ltr" value={user.phone} disabled /></Field>
+          {[['email', 'البريد الإلكتروني'], ['phone', 'الجوال']].map(([k, label]) => (
+            <Field key={k} label={label} hint="بنبعت كود على الجديد قبل ما يتغيّر.">
+              <div className="row" style={{ gap: 8 }}>
+                <input className="input ltr" style={{ flex: 1 }} value={user[k]} disabled aria-label={label} />
+                <button type="button" className="btn secondary" onClick={() => setChanging(k)}>تغيير</button>
+              </div>
+            </Field>
+          ))}
         </div>
         <Field label="المدينة"><select className="input" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}><option value="">—</option>{Object.entries(CITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         {isCompany && (
