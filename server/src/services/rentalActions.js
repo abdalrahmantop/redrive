@@ -33,10 +33,12 @@ export function freeCancelUntil(rental) {
   return new Date(Math.min(accepted + rules.freeCancelHoursAfterAccept * HOUR, start - rules.freeCancelMinHoursBeforePickup * HOUR));
 }
 
-// Charge after the free window, by the time left to pick-up: >14 days 10%, 7–14 25%, 2–7 50%, <2 days 75%.
+// Charge after the free window, by the time left to pick-up (SR-15.5): more than 14 days 10%; 7 to 14 days 25%
+// (exactly 14 and exactly 7 days are 25%); 2 to 7 days 50% (exactly 2 days is 50%); less than 48 hours 75%.
 export function cancelFeeRate(rental, now = new Date()) {
   const daysLeft = (new Date(rental.startDate) - now) / DAY;
-  return rules.cancelFeeTiers.find((t) => daysLeft > t.days)?.rate ?? rules.cancelFeeTiers.at(-1).rate;
+  const tiers = rules.cancelFeeTiers;
+  return tiers.find((t, i) => (i === 0 ? daysLeft > t.days : daysLeft >= t.days))?.rate ?? tiers.at(-1).rate;
 }
 
 export function cancellationTerms(rental, now = new Date()) {

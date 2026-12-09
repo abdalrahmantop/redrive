@@ -47,7 +47,7 @@ Sandbox card: any number like `4242 4242 4242 4242`; numbers ending in `0002` ar
 - Renter pays the full amount online; the platform holds it until the company answers. The car is held for the renter for 30 minutes at checkout.
 - The company has 3 working hours (branch opening hours) to accept or reject; otherwise the request is rejected and refunded automatically. Accepting rejects overlapping pending requests.
 - 2-hour gap between rentals of the same car. Each started 24 hours counts as one day.
-- Renter cancellation: free while pending and for 24 hours after acceptance (never later than 24 hours before pick-up; 1 hour when pick-up was under 48 hours away). After that: more than 14 days before pick-up 10%, 7–14 days 25%, 2–7 days 50%, under 2 days 75%.
+- Renter cancellation: free while pending and for 24 hours after acceptance (never later than 24 hours before pick-up; 1 hour when pick-up was under 48 hours away). After that: more than 14 days before pick-up 10%, 7 to 14 days 25% (exactly 7 and exactly 14 included), 2 to 7 days 50% (exactly 2 days included), under 48 hours 75%.
 - No extensions. A confirmed rental not picked up by its end becomes "Not Picked Up": the company keeps the amount minus commission.
 - An active rental the company does not close completes automatically 24 hours after the return time.
 - Commission 10%. Company earnings are grouped monthly; the admin transfers them to the company IBAN and records the reference. IBAN changes need admin approval.

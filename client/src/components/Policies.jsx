@@ -23,13 +23,15 @@ export function usePolicies() {
 
 export const pct = (r) => `${Math.round(r * 100)}%`;
 
-// "أكثر من 14 يوم: 10%" ... for the charge after the free window.
+// "أكثر من 14 يوم: 10%" ... for the charge after the free window (SR-15.5).
 export function feeTierLines(p) {
   const t = p.cancelFeeTiers;
   return t.map((x, i) => {
     if (i === 0) return `أكثر من ${x.days} يوم قبل الاستلام: ${pct(x.rate)}`;
     if (x.days === 0) return `أقل من ${t[i - 1].days * 24} ساعة قبل الاستلام: ${pct(x.rate)}`;
-    return `بين ${x.days} و${t[i - 1].days} أيام قبل الاستلام: ${pct(x.rate)}`;
+    // 7–14 includes both ends; 2–7 includes 2 (exactly 7 is in the tier above).
+    const ends = i === 1 ? `شامل ${x.days} و${t[i - 1].days}` : `شامل ${x.days}، وأقل من ${t[i - 1].days}`;
+    return `من ${x.days} لـ${t[i - 1].days} أيام قبل الاستلام (${ends}): ${pct(x.rate)}`;
   });
 }
 

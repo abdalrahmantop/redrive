@@ -33,7 +33,9 @@ export const rules = {
   freeCancelMinHoursBeforePickup: 24, // ...but the free window never runs past this many hours before pick-up
   shortNoticeHours: 48, // pick-up closer than this to acceptance gets only the short grace below
   shortNoticeFreeHours: 1,
-  // Charge after the free window, by time left to pick-up when cancelling (more than `days` days -> rate).
+  // Charge after the free window, by time left to pick-up when cancelling (SR-15.5): more than 14 days 10%;
+  // 7 to 14 days (both included) 25%; 2 to 7 days (2 included) 50%; less than 48 hours 75%.
+  // The first tier needs more than `days` days, the others at least `days` days.
   cancelFeeTiers: [{ days: 14, rate: 0.10 }, { days: 7, rate: 0.25 }, { days: 2, rate: 0.50 }, { days: 0, rate: 0.75 }],
   checkoutLockMinutes: 30, // a car is held for one renter while they pay
   autoCompleteHours: 24, // an active rental completes on its own this long after the return time

@@ -22,7 +22,9 @@ export const assistantEnabled = () => !disabled;
 const pct = (r) => `${Math.round(r * 100)}%`;
 function systemPrompt() {
   const p = publicPolicies();
-  const tiers = p.cancelFeeTiers.map((t, i, all) => (i < all.length - 1 ? `more than ${t.days} days before pick-up: ${pct(t.rate)}` : `less than ${all[i - 1]?.days ?? t.days} days: ${pct(t.rate)}`)).join('; ');
+  const tiers = p.cancelFeeTiers.map((t, i, all) => (i === 0 ? `more than ${t.days} days before pick-up: ${pct(t.rate)}`
+    : i < all.length - 1 ? `${t.days} to ${all[i - 1].days} days (${i === 1 ? 'both ends' : `${t.days} days`} included): ${pct(t.rate)}`
+      : `less than ${all[i - 1].days * 24} hours: ${pct(t.rate)}`)).join('; ');
   return `You are the assistant of Redrive, a Palestinian web platform where renters rent cars from licensed, verified rental companies in the West Bank.
 
 Answer in the language the user writes in. For Arabic, use the same friendly Palestinian dialect as the site. Keep answers short (a few sentences), in plain text with no Markdown, tables or headings. Prices are in shekels (₪).
