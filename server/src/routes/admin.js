@@ -179,6 +179,7 @@ router.post('/users/:id/block', wrap(async (req, res) => {
   const user = await User.findById(req.params.id);
   if (!user || user.role === 'admin' || user.status === 'deleted') throw httpError(404, 'المستخدم مش موجود');
   const block = req.body.block !== false;
+  if (block === (user.status === 'blocked')) throw httpError(409, block ? 'الحساب محظور أصلاً' : 'الحساب مش محظور');
   let cancelled = 0;
   if (block) {
     const open = await Rental.find({ $or: [{ renter: user._id }, { company: user._id }], status: { $in: ['pending', 'confirmed'] } });
@@ -201,7 +202,15 @@ router.post('/users/:id/block', wrap(async (req, res) => {
       cancelled += 1;
     }
   }
-  user.status = block ? 'blocked' : (user.documents.length || user.emailVerified ? 'verified' : 'unverified');
+  if (block) {
+    if (user.status !== 'blocked') user.statusBeforeBlock = user.status;
+    user.status = 'blocked';
+  } else {
+    // Back to the status it had before the block (SR-28.5). Accounts blocked before this was recorded
+    // fall back to what their verification shows.
+    user.status = user.statusBeforeBlock || (user.documents.length && user.emailVerified && user.phoneVerified ? 'pending' : 'unverified');
+    user.statusBeforeBlock = undefined;
+  }
   await user.save();
   await sendEmail(user.email, block ? 'انحظر حسابك على Redrive' : 'انفك الحظر عن حسابك', block ? 'حسابك انحظر بسبب مخالفة شروط المنصة.' : 'صار فيك تسجّل دخول.');
   res.json({ user: user.toPublic(), cancelled });

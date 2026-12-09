@@ -18,6 +18,8 @@ const userSchema = new mongoose.Schema({
   profileImage: String,
   // unverified: contact info not confirmed yet; pending: waiting for admin review
   status: { type: String, enum: ['unverified', 'pending', 'verified', 'rejected', 'blocked', 'deleted'], default: 'unverified' },
+  // Status the account had when the admin blocked it; unblocking returns to it (SR-28.5).
+  statusBeforeBlock: { type: String, enum: ['unverified', 'pending', 'verified', 'rejected'] },
   emailVerified: { type: Boolean, default: false },
   // One-time link to set a password, for accounts the admin creates (SR-27.2). Only the hash is stored.
   passwordSetup: { tokenHash: String, expiresAt: Date },
@@ -47,6 +49,7 @@ userSchema.methods.toPublic = function toPublic() {
   delete o.passwordHash;
   delete o.failedLogins;
   delete o.lockUntil;
+  delete o.statusBeforeBlock;
   if (o.documents) o.documents = o.documents.map((d) => ({ ...d, url: signedFileUrl(d.url) }));
   return o;
 };
