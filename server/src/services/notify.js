@@ -22,7 +22,24 @@ export async function sendEmail(to, subject, text) {
   await transporter.sendMail({ from: config.smtp.from, to, subject, text });
 }
 
+// EasySendSMS REST API: numbers without "+", type "1" for Unicode (Arabic) text.
+async function sendEasySms(phone, text) {
+  const { apiKey, from, url } = config.easySendSms;
+  const unicode = /[\u0080-\uFFFF]/.test(text);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { apikey: apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ from, to: String(phone).replace(/^\+/, ''), text, type: unicode ? '1' : '0' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.status !== 'OK') console.error('[sms] EasySendSMS error', res.status, data.error || '', data.description || '');
+}
+
 export async function sendSms(phone, text) {
+  if (config.easySendSms.apiKey) {
+    try { await sendEasySms(phone, text); } catch (e) { console.error('[sms] EasySendSMS failed:', e.message); }
+    return;
+  }
   const { sid, token, from } = config.twilio;
   if (!sid || !token || !from) {
     console.log(`[sms -> ${phone}] ${text}`);
