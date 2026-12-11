@@ -1,21 +1,29 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI, ApiError, FunctionCallingConfigMode, createPartFromFunctionResponse } from '@google/genai';
 import { config, publicPolicies } from '../config.js';
 import { searchCars } from '../routes/cars.js';
 
-// AI assistant (SR-06): Claude answers questions about the platform, the rental process and the policies,
+// AI assistant (SR-06): an LLM answers questions about the platform, the rental process and the policies,
 // and suggests available cars through one tool that runs the site's own search (same availability rules).
 // It cannot book, cancel or read anyone's account: its only tool is the public car search.
+// Provider (config.ai.provider): Google Gemini (GEMINI_API_KEY, free tier) or Claude (ANTHROPIC_API_KEY).
 
 const MODEL = 'claude-opus-5-5';
 const MAX_TOOL_ROUNDS = 3; // searches per user message
 const CITY_KEYS = ['ramallah', 'nablus', 'hebron', 'bethlehem', 'jenin', 'tulkarm', 'qalqilya', 'jericho', 'salfit', 'tubas'];
 
 let client = null;
-let disabled = !config.ai.enabled;
+let gemini = null;
+let disabled = !config.ai.provider;
 function getClient() {
   if (disabled) return null;
   if (!client) client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` profile on a dev machine
   return client;
+}
+function getGemini() {
+  if (disabled) return null;
+  if (!gemini) gemini = new GoogleGenAI({ apiKey: config.ai.geminiKey, ...(config.ai.geminiBaseUrl && { httpOptions: { baseUrl: config.ai.geminiBaseUrl } }) });
+  return gemini;
 }
 export const assistantEnabled = () => !disabled;
 
@@ -113,9 +121,83 @@ async function runSearch(input, userId) {
 
 const cardFields = (c) => ({ _id: c._id, brand: c.brand, model: c.model, year: c.year, seats: c.seats, dailyPrice: c.dailyPrice, city: c.city, ratingAvg: c.ratingAvg, photos: c.photos?.slice(0, 1) });
 
+const REFUSAL = 'ما بقدر أساعد بهالطلب. بقدر أساعدك تلاقي سيارة أو أجاوبك عن طريقة الحجز والسياسات.';
+const UNCLEAR = 'ما فهمت عليك، ممكن توضح أكثر؟';
+
 // history: earlier turns of this chat as [{ role, text }], oldest first. Returns { text, cars }, or null when
 // the AI service is not configured or fails (the caller then answers with the built-in replies).
-export async function askAssistant(history, text, userId) {
+export function askAssistant(history, text, userId) {
+  return config.ai.provider === 'gemini' ? askGemini(history, text, userId) : askClaude(history, text, userId);
+}
+
+// ---- Google Gemini (@google/genai, generateContent with one function declaration) ----
+
+const GEMINI_TOOL = (() => {
+  const { additionalProperties, ...schema } = TOOLS[0].input_schema; // eslint-disable-line no-unused-vars
+  return { name: TOOLS[0].name, description: TOOLS[0].description, parametersJsonSchema: schema };
+})();
+const BLOCKED = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION'];
+
+async function askGemini(history, text, userId) {
+  const ai = getGemini();
+  if (!ai) return null;
+  // Gemini roles are "user" and "model"; same-role turns are merged and the chat starts with the user.
+  const contents = [];
+  for (const m of [...history, { role: 'user', text }]) {
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    if (contents.at(-1)?.role === role) contents.at(-1).parts.push({ text: m.text });
+    else contents.push({ role, parts: [{ text: m.text }] });
+  }
+  while (contents.length && contents[0].role !== 'user') contents.shift();
+  let cars = [];
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const response = await ai.models.generateContent({
+        model: config.ai.geminiModel,
+        contents,
+        config: {
+          systemInstruction: systemPrompt(),
+          tools: [{ functionDeclarations: [GEMINI_TOOL] }],
+          // Last round: answer with what was found, no more searches.
+          ...(round === MAX_TOOL_ROUNDS && { toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } }),
+          maxOutputTokens: 2000,
+        },
+      });
+      const candidate = response.candidates?.[0];
+      if (response.promptFeedback?.blockReason || BLOCKED.includes(candidate?.finishReason)) return { text: REFUSAL, cars: [] };
+      const calls = response.functionCalls || [];
+      if (!calls.length) {
+        return { text: (response.text || '').trim() || UNCLEAR, cars: cars.slice(0, 4).map(cardFields) };
+      }
+      contents.push(candidate.content); // keeps the model's turn as sent (with its thought signatures)
+      const parts = [];
+      for (const call of calls) {
+        // eslint-disable-next-line no-await-in-loop
+        const r = call.name === 'search_cars' ? await runSearch(call.args || {}, userId) : { cars: [], result: '{"error":"unknown tool"}', isError: true };
+        if (r.cars.length) ({ cars } = r);
+        parts.push(createPartFromFunctionResponse(call.id, call.name, r.isError ? { error: r.result } : { output: JSON.parse(r.result) }));
+      }
+      contents.push({ role: 'user', parts });
+    }
+  } catch (e) {
+    if (e instanceof ApiError && [401, 403].includes(e.status)) {
+      console.error('[assistant] Gemini key rejected; using built-in replies from now on.');
+      disabled = true;
+    } else if (e instanceof ApiError && e.status === 429) {
+      console.error('[assistant] Gemini free-tier limit reached; built-in replies until it resets');
+    } else if (e instanceof ApiError) {
+      console.error(`[assistant] Gemini API error ${e.status}: ${e.message}`);
+    } else {
+      console.error('[assistant] Gemini failed:', e.message);
+    }
+  }
+  return null;
+}
+
+// ---- Claude (@anthropic-ai/sdk) ----
+
+async function askClaude(history, text, userId) {
   const anthropic = getClient();
   if (!anthropic) return null;
   const messages = [...history.map((m) => ({ role: m.role, content: m.text })), { role: 'user', content: text }];
@@ -136,11 +218,11 @@ export async function askAssistant(history, text, userId) {
         ...(round === MAX_TOOL_ROUNDS && { tool_choice: { type: 'none' } }), // last round: answer with what was found
         messages,
       });
-      if (response.stop_reason === 'refusal') return { text: 'ما بقدر أساعد بهالطلب. بقدر أساعدك تلاقي سيارة أو أجاوبك عن طريقة الحجز والسياسات.', cars: [] };
+      if (response.stop_reason === 'refusal') return { text: REFUSAL, cars: [] };
       const uses = response.content.filter((b) => b.type === 'tool_use');
       if (response.stop_reason !== 'tool_use' || !uses.length) {
         const answer = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-        return { text: answer || 'ما فهمت عليك، ممكن توضح أكثر؟', cars: cars.slice(0, 4).map(cardFields) };
+        return { text: answer || UNCLEAR, cars: cars.slice(0, 4).map(cardFields) };
       }
       messages.push({ role: 'assistant', content: response.content });
       const results = [];

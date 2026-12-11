@@ -5,12 +5,27 @@ export const config = {
   mongoUri: process.env.MONGO_URI || '',
   jwtSecret: process.env.JWT_SECRET || 'dev-secret-change-me',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
-  // AI assistant (Claude): on when ANTHROPIC_API_KEY is set, or AI_ASSISTANT=on to use an `ant auth login` profile.
+  // AI assistant: Google Gemini when GEMINI_API_KEY is set (free tier, model in GEMINI_MODEL); otherwise Claude
+  // when ANTHROPIC_API_KEY is set (or AI_ASSISTANT=on with an `ant auth login` profile).
   // Off (AI_ASSISTANT=off or no credentials): the assistant answers with built-in replies.
-  ai: { enabled: process.env.AI_ASSISTANT !== 'off' && (Boolean(process.env.ANTHROPIC_API_KEY) || process.env.AI_ASSISTANT === 'on') },
+  ai: {
+    provider: process.env.AI_ASSISTANT === 'off' ? null
+      : process.env.GEMINI_API_KEY ? 'gemini'
+        : process.env.ANTHROPIC_API_KEY || process.env.AI_ASSISTANT === 'on' ? 'claude' : null,
+    geminiKey: process.env.GEMINI_API_KEY || '',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    geminiBaseUrl: process.env.GEMINI_BASE_URL || undefined, // tests only: a mock server
+  },
   // In development, OTP codes are returned in API responses so the flow can be tested without SMS/email providers.
   showDevCodes: process.env.SHOW_DEV_CODES !== 'false',
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+  // SMS: EasySendSMS when EASYSENDSMS_API_KEY is set (free trial, reaches Jawwal and Ooredoo), else Twilio,
+  // else the message is printed in the console.
+  easySendSms: {
+    apiKey: process.env.EASYSENDSMS_API_KEY,
+    from: process.env.EASYSENDSMS_FROM || 'Redrive', // sender name, up to 11 letters
+    url: process.env.EASYSENDSMS_URL || 'https://restapi.easysendsms.app/v1/rest/sms/send',
+  },
   twilio: {
     sid: process.env.TWILIO_ACCOUNT_SID,
     token: process.env.TWILIO_AUTH_TOKEN,

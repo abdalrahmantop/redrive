@@ -25,7 +25,8 @@ Copy `server/.env.example` to `server/.env`:
 - `SHOW_DEV_CODES=true` — OTP codes are shown on screen for testing; set `false` in production
 
 - `STRIPE_SECRET_KEY` — Stripe test key (`sk_test_...`); empty = built-in payment simulation
-- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` — SMS for OTP codes (otherwise printed in the console)
+- `EASYSENDSMS_API_KEY` (and optional `EASYSENDSMS_FROM`, default `Redrive`) — SMS through EasySendSMS: free trial (15 SMS, no card), reaches Jawwal and Ooredoo, Arabic text supported
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` — SMS through Twilio instead. With neither, SMS are printed in the console
 
 `client/.env`:
 - `VITE_GOOGLE_MAPS_KEY` — Google Maps JavaScript API key
@@ -58,7 +59,10 @@ Sandbox card: any number like `4242 4242 4242 4242`; numbers ending in `0002` ar
 - Rental contract is signed at the company office.
 
 ## AI assistant
-Claude (`claude-opus-5-5`) with one tool, the site's own car search, so it only suggests cars that are really available. It answers from the live policies, is open to guests, and cannot book, cancel or read accounts. Set `ANTHROPIC_API_KEY` in `server/.env` to turn it on; without it the assistant answers with built-in replies.
+An LLM with one tool, the site's own car search, so it only suggests cars that are really available. It answers from the live policies, is open to guests, and cannot book, cancel or read accounts.
+- Google Gemini (free tier): set `GEMINI_API_KEY` in `server/.env` (key from https://aistudio.google.com/apikey). Model: `GEMINI_MODEL`, default `gemini-3.5-flash-lite`. When the free daily limit is reached, the assistant falls back to built-in replies until it resets.
+- Or Claude (`claude-opus-5-5`, paid): set `ANTHROPIC_API_KEY`. Gemini is used when both are set.
+- Without a key the assistant answers with built-in replies.
 
 ## API
 The endpoint names in the report (chapter 4) are served too, mapped onto the routes the client uses: e.g. `PUT /api/rentals/{id}/accept` → `POST /api/rentals/:id/accept`, `POST /api/chatbot/message` → `POST /api/chat`, `POST /api/cars/price-estimate` → `POST /api/cars/estimate-price`. The full list is in `server/src/routes/aliases.js`.
