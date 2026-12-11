@@ -1,5 +1,7 @@
 # Redrive: ملف المشروع (الحالة والخطة)
 
+> **ملاحظة (2026-12-11):** هاد الملف قديم. الحالة الحالية وشو ضايل موجودين بـ [HANDOFF.md](HANDOFF.md).
+
 آخر تحديث: 2026-11-07. الريبو: https://github.com/omarShujaeih/REdrive- (فرع `main`)
 الديمو: https://redrive-demo.onrender.com (يتحدّث من فرع `demo`)
 
