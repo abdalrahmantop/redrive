@@ -1,42 +1,47 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth.jsx';
 import { AdminLayout, CompanyLayout, PublicLayout, RequireAuth } from './components/Layout.jsx';
+import { Loading } from './components/ui.jsx';
 import Home from './pages/Home.jsx';
-import Search from './pages/Search.jsx';
-import CarDetails from './pages/CarDetails.jsx';
-import Checkout from './pages/Checkout.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
-import ForgotPassword from './pages/ForgotPassword.jsx';
-import SetPassword from './pages/SetPassword.jsx';
-import Reports from './pages/Reports.jsx';
-import MyRentals from './pages/MyRentals.jsx';
-import RentalDetails from './pages/RentalDetails.jsx';
-import Favorites from './pages/Favorites.jsx';
-import Notifications from './pages/Notifications.jsx';
-import Profile from './pages/Profile.jsx';
-import Assistant from './pages/Assistant.jsx';
-import Terms from './pages/Terms.jsx';
-import CompanyProfile from './pages/CompanyProfile.jsx';
-import CoDashboard from './pages/company/Dashboard.jsx';
-import CoCars from './pages/company/Cars.jsx';
-import CoCarForm from './pages/company/CarForm.jsx';
-import CoRequests from './pages/company/Requests.jsx';
-import CoRentals from './pages/company/Rentals.jsx';
-import CoRentalDetail from './pages/company/RentalDetail.jsx';
-import CoFinance from './pages/company/Finance.jsx';
-import CoRenterProfile from './pages/company/RenterProfile.jsx';
-import AdminDashboard from './pages/admin/Dashboard.jsx';
-import AdminVerify from './pages/admin/Verify.jsx';
-import AdminCars from './pages/admin/Cars.jsx';
-import AdminUsers from './pages/admin/Users.jsx';
-import AdminSettlements from './pages/admin/Settlements.jsx';
-import AdminReports from './pages/admin/Reports.jsx';
+
+// Each page is downloaded the first time it is opened, so the first visit loads less (Home stays in the main file).
+const Search = lazy(() => import('./pages/Search.jsx'));
+const CarDetails = lazy(() => import('./pages/CarDetails.jsx'));
+const Checkout = lazy(() => import('./pages/Checkout.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Register = lazy(() => import('./pages/Register.jsx'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
+const SetPassword = lazy(() => import('./pages/SetPassword.jsx'));
+const Reports = lazy(() => import('./pages/Reports.jsx'));
+const MyRentals = lazy(() => import('./pages/MyRentals.jsx'));
+const RentalDetails = lazy(() => import('./pages/RentalDetails.jsx'));
+const Favorites = lazy(() => import('./pages/Favorites.jsx'));
+const Notifications = lazy(() => import('./pages/Notifications.jsx'));
+const Profile = lazy(() => import('./pages/Profile.jsx'));
+const Assistant = lazy(() => import('./pages/Assistant.jsx'));
+const Terms = lazy(() => import('./pages/Terms.jsx'));
+const CompanyProfile = lazy(() => import('./pages/CompanyProfile.jsx'));
+const CoDashboard = lazy(() => import('./pages/company/Dashboard.jsx'));
+const CoCars = lazy(() => import('./pages/company/Cars.jsx'));
+const CoCarForm = lazy(() => import('./pages/company/CarForm.jsx'));
+const CoRequests = lazy(() => import('./pages/company/Requests.jsx'));
+const CoRentals = lazy(() => import('./pages/company/Rentals.jsx'));
+const CoRentalDetail = lazy(() => import('./pages/company/RentalDetail.jsx'));
+const CoFinance = lazy(() => import('./pages/company/Finance.jsx'));
+const CoRenterProfile = lazy(() => import('./pages/company/RenterProfile.jsx'));
+const AdminDashboard = lazy(() => import('./pages/admin/Dashboard.jsx'));
+const AdminVerify = lazy(() => import('./pages/admin/Verify.jsx'));
+const AdminCars = lazy(() => import('./pages/admin/Cars.jsx'));
+const AdminUsers = lazy(() => import('./pages/admin/Users.jsx'));
+const AdminSettlements = lazy(() => import('./pages/admin/Settlements.jsx'));
+const AdminReports = lazy(() => import('./pages/admin/Reports.jsx'));
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <Suspense fallback={<main className="container page-body"><Loading lines={5} /></main>}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -80,6 +85,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

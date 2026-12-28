@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useLiveRefresh } from '../auth.jsx';
 import { Avatar, Icon, Logo, Loading, useLoad } from './ui.jsx';
@@ -12,7 +12,8 @@ function Page() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
     else window.scrollTo(0, 0);
   }, [pathname, hash]);
-  return <div className="page" key={pathname}><Outlet /></div>;
+  // The header stays on screen while a page that is opened for the first time is downloaded.
+  return <div className="page" key={pathname}><Suspense fallback={<div className="container page-body"><Loading lines={5} /></div>}><Outlet /></Suspense></div>;
 }
 
 // Site header: actions on the right, links in the middle, logo on the left.
