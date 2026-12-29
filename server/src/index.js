@@ -17,6 +17,7 @@ import { startScheduler } from './services/scheduler.js';
 import Rental from './models/Rental.js';
 import { uploadDir } from './middleware/upload.js';
 import { verifiedFilePath } from './services/files.js';
+import { useCloud, publicFileUrl, privateFileUrl } from './services/storage.js';
 import { errorHandler } from './middleware/error.js';
 import authRoutes from './routes/auth.js';
 import carRoutes from './routes/cars.js';
@@ -35,11 +36,18 @@ if (process.env.RENDER) app.set('trust proxy', true);
 app.use(cors({ origin: config.clientUrl }));
 app.use(express.json({ limit: '1mb' }));
 app.use('/uploads', express.static(uploadDir));
+// Uploaded files that aren't on this disk are on Cloudinary (services/storage.js): send the visitor there.
+app.get('/uploads/:name', (req, res) => {
+  if (!useCloud || !/^[a-f0-9]{24}\.[a-z0-9]+$/.test(req.params.name)) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=86400');
+  return res.redirect(publicFileUrl(req.params.name));
+});
 // Private documents: only through a signed, expiring link handed to the owner or the admin.
 app.get('/api/files/:name', (req, res) => {
   const file = verifiedFilePath(req.params.name, req.query.exp, req.query.sig);
   if (!file) return res.status(403).json({ message: 'الرابط انتهى أو مش صحيح' });
   res.set('Cache-Control', 'private, no-store');
+  if (useCloud && !fs.existsSync(file)) return res.redirect(privateFileUrl(req.params.name));
   return res.sendFile(file, (err) => { if (err && !res.headersSent) res.status(404).json({ message: 'الملف مش موجود' }); });
 });
 

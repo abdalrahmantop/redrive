@@ -1,13 +1,15 @@
-# Render Blueprint for the Redrive demo: one web service that builds the React client
-# and serves it from the Express API on the same address.
-# Without MONGO_URI the API runs an in-memory MongoDB filled with the seed test data
-# (reset on every restart). To use Atlas, add MONGO_URI in the Render dashboard.
+# Render Blueprint for Redrive: one web service that builds the React client and serves it
+# from the Express API on the same address (so /api and socket.io need no CORS setup).
+# Data lives on MongoDB Atlas (MONGO_URI) and uploaded files on Cloudinary (CLOUDINARY_URL),
+# because the free service's disk is wiped on every restart.
+# Values marked "sync: false" are secrets: Render asks for them when the Blueprint is created,
+# and they are never stored in git.
 services:
   - type: web
-    name: redrive-demo
+    name: redrive
     runtime: node
     plan: free
-    branch: demo
+    branch: main
     autoDeploy: true
     buildCommand: npm ci --prefix client && npm run build --prefix client && npm ci --prefix server
     startCommand: npm start --prefix server
@@ -17,5 +19,30 @@ services:
         value: 22.12.0
       - key: JWT_SECRET
         generateValue: true
+      # Codes are shown on screen instead of sent while this is "true" (keeps the few SMS credits for the defense).
       - key: SHOW_DEV_CODES
         value: "true"
+      - key: MONGO_URI
+        sync: false
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: VITE_STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TWEETSMS_API_KEY
+        sync: false
+      - key: TWEETSMS_SENDER
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false

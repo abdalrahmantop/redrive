@@ -19,6 +19,8 @@ export const config = {
   // In development, OTP codes are returned in API responses so the flow can be tested without SMS/email providers.
   showDevCodes: process.env.SHOW_DEV_CODES !== 'false',
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+  // Uploaded files: Cloudinary when set (cloudinary://<key>:<secret>@<cloud name>), else the local uploads folders.
+  cloudinaryUrl: process.env.CLOUDINARY_URL || '',
   // Phone codes: Twilio Verify when TWILIO_VERIFY_SID is set (40 free checks in a 30-day trial, verified numbers only).
   // Other SMS, and codes Verify could not send: TweetSMS when TWEETSMS_API_KEY is set (Palestinian company, reaches Jawwal and Ooredoo), else Twilio,
   // else the message is printed in the console.

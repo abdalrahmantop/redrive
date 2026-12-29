@@ -6,12 +6,14 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "upload-to-cloud": "node src/uploadToCloud.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@google/genai": "^3.9.0",
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
