@@ -17,13 +17,33 @@ const transporter = config.smtp.host && config.smtp.pass
 // The demo accounts' domain (seed.js) does not exist, so mail to it would only bounce back: it goes to the console.
 const isDemoAddress = (email) => /@redrive\.ps$/i.test(email);
 
+// Brevo's email API works over HTTPS, so it also sends from Render's free plan, which blocks the SMTP ports.
+// It answers 201 with a messageId when the email is accepted.
+async function sendBrevo(to, subject, text) {
+  const { apiKey, url, senderEmail, senderName } = config.brevo;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'api-key': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ sender: { email: senderEmail, name: senderName }, to: [{ email: to }], subject, textContent: text }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    console.error('[email] Brevo error', res.status, data.code || '', data.message || '');
+  }
+}
+
+// Brevo when BREVO_API_KEY is set, else SMTP (Gmail) when set, else the console.
 // Like sendSms, a failure is logged and not thrown, so it never stops what the user was doing.
 export async function sendEmail(to, subject, text) {
-  if (!transporter || isDemoAddress(to)) {
+  if ((!config.brevo.apiKey && !transporter) || isDemoAddress(to)) {
     console.log(`[email -> ${to}] ${subject}: ${text}`);
     return;
   }
-  try { await transporter.sendMail({ from: config.smtp.from, to, subject, text }); } catch (e) { console.error('[email] not sent:', e.responseCode || e.code || '', e.message); }
+  try {
+    if (config.brevo.apiKey) await sendBrevo(to, subject, text);
+    else await transporter.sendMail({ from: config.smtp.from, to, subject, text });
+  } catch (e) { console.error('[email] not sent:', e.responseCode || e.code || '', e.message); }
 }
 
 // TweetSMS JSON API (Jawwal and Ooredoo): numbers without "+". It always answers HTTP 200; code 999 means accepted.

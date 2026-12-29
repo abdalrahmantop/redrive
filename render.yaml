@@ -43,6 +43,11 @@ services:
         value: smtp.gmail.com
       - key: SMTP_PORT
         value: "587"
+      # Email goes through Brevo's API (HTTPS): Render's free plan blocks the SMTP ports.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS

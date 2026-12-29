@@ -36,6 +36,14 @@ export const config = {
     verifySid: process.env.TWILIO_VERIFY_SID,
     verifyUrl: process.env.TWILIO_VERIFY_URL || 'https://verify.twilio.com', // changed by tests only
   },
+  // Email: Brevo's API when BREVO_API_KEY is set (free, 300 emails a day, works on Render's free plan),
+  // else SMTP below. The sender address must be verified in the Brevo account (Senders).
+  brevo: {
+    apiKey: process.env.BREVO_API_KEY || '',
+    senderEmail: process.env.EMAIL_FROM || process.env.SMTP_USER || '',
+    senderName: 'Redrive',
+    url: process.env.BREVO_URL || 'https://api.brevo.com/v3/smtp/email', // changed by tests only
+  },
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
